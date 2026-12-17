@@ -129,6 +129,16 @@ for (const viewport of [
       );
       expect(severeVersions, `versions: ${JSON.stringify(severeVersions, null, 2)}`).toEqual([]);
 
+      await page.goto(`/studio/${appId}/data`);
+      await page.evaluate(() => document.fonts.ready);
+      const dataResults = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      const severeData = dataResults.violations.filter(
+        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+      );
+      expect(severeData, `data: ${JSON.stringify(severeData, null, 2)}`).toEqual([]);
+
       const visitorContext = await browser.newContext({ viewport });
       const visitor = await visitorContext.newPage();
       for (const path of [`/a/${slug}`, `/a/${slug}/langkah-berikutnya`]) {

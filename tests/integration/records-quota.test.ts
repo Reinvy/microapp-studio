@@ -1,12 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sql } from '@/db/client';
 import { copy } from '@/lib/copy';
-import { createApp } from '@/modules/apps/server/apps';
+import { createApp, loadDraft, saveDraft } from '@/modules/apps/server/apps';
 import { getPublishedRuntime, publishApp } from '@/modules/apps/server/publish';
 import {
   HONEYPOT_FIELD_NAME,
   PUBLIC_FORM_HIDDEN_FIELDS,
 } from '@/modules/records/fields';
+import {
+  createManualRecord,
+  deleteManualRecord,
+  getRecordManagementContext,
+  listCollectionRecords,
+  updateManualRecord,
+} from '@/modules/records/server/data';
 import { submitPublicForm } from '@/modules/records/server/submissions';
 import { insertTestUser, resetDatabase } from '../helpers/reset-db';
 
@@ -304,5 +311,240 @@ describe('public form submissions, binding, and quotas', () => {
     expect(accountBlocked).toEqual({ status: 'error', formError: copy.publicForm.closed });
     expect(await countRecords(target.appId)).toBe(0);
     expect(otherApps).toHaveLength(3);
+
+    const manualAppQuota = await createManualRecord('user-1', full.appId, 'intake_klien', {
+      nama: 'Manual',
+      email: 'manual@example.test',
+      jenis_layanan: 'Situs web',
+    });
+    expect(manualAppQuota).toEqual({ ok: false, code: 'APP_QUOTA' });
+    const manualAccountQuota = await createManualRecord(
+      'user-1',
+      target.appId,
+      'intake_klien',
+      {
+        nama: 'Manual',
+        email: 'manual@example.test',
+        jenis_layanan: 'Situs web',
+      },
+    );
+    expect(manualAccountQuota).toEqual({ ok: false, code: 'ACCOUNT_QUOTA' });
+    expect(await countRecords(target.appId)).toBe(0);
+  });
+});
+
+describe('manual record CRUD, search, pagination, and effective document validation', () => {
+  it('creates, searches, paginates, updates, deletes, and isolates manual records on a draft app', async () => {
+    await insertTestUser('user-2', 'two@example.com');
+    const created = await createApp('user-1', 'intake-klien');
+    if (!created.ok) throw new Error('create app failed');
+    const appId = created.data.id;
+
+    const context = await getRecordManagementContext('user-1', appId);
+    expect(context.ok).toBe(true);
+    if (!context.ok) return;
+    expect(context.data.published).toBe(false);
+    expect(context.data.collections.map((collection) => collection.key)).toEqual(['intake_klien']);
+
+    const invalid = await createManualRecord('user-1', appId, 'intake_klien', {
+      nama: '',
+      email: 'bukan-email',
+      jenis_layanan: 'Tidak ada',
+    });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.code).toBe('VALIDATION');
+      expect(invalid.fieldErrors).toMatchObject({
+        nama: copy.validation.field.required,
+        email: copy.validation.field.invalidEmail,
+        jenis_layanan: copy.validation.field.invalidSelect,
+      });
+    }
+    expect(await countRecords(appId)).toBe(0);
+
+    const made = await createManualRecord('user-1', appId, 'intake_klien', {
+      nama: 'Budi Santoso',
+      email: 'budi@example.test',
+      jenis_layanan: 'Situs web',
+      asing: 'abaikan',
+    });
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+
+    const syntheticVersion = await sql<{ version: number; id: string }[]>`
+      SELECT id, version FROM app_versions WHERE app_id = ${appId} ORDER BY version
+    `;
+    expect(syntheticVersion).toHaveLength(1);
+    expect(syntheticVersion[0]?.version).toBe(0);
+    const stored = await sql<
+      { version_id: string; collection_key: string; data: Record<string, unknown> }[]
+    >`SELECT version_id, collection_key, data FROM app_records WHERE id = ${made.data.id}`;
+    expect(stored[0]?.version_id).toBe(syntheticVersion[0]?.id);
+    expect(stored[0]?.collection_key).toBe('intake_klien');
+    expect(stored[0]?.data).toMatchObject({
+      nama: 'Budi Santoso',
+      email: 'budi@example.test',
+      jenis_layanan: 'Situs web',
+      telepon: null,
+    });
+    expect(stored[0]?.data.asing).toBeUndefined();
+
+    const search = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      query: 'BUDI',
+    });
+    expect(search.ok).toBe(true);
+    if (search.ok) {
+      expect(search.data.total).toBe(1);
+      expect(search.data.items[0]?.id).toBe(made.data.id);
+      expect(search.data.page).toBe(1);
+      expect(search.data.pageSize).toBe(50);
+    }
+    const wildcardSearch = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      query: '%',
+    });
+    expect(wildcardSearch.ok).toBe(true);
+    if (wildcardSearch.ok) expect(wildcardSearch.data.total).toBe(0);
+
+    const updated = await updateManualRecord('user-1', appId, made.data.id, 'intake_klien', {
+      nama: 'Budi Diperbarui',
+      email: 'budi.baru@example.test',
+      jenis_layanan: 'Identitas visual',
+    });
+    expect(updated).toEqual({ ok: true, data: { id: made.data.id } });
+    const afterUpdate = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      query: 'Diperbarui',
+    });
+    expect(afterUpdate.ok).toBe(true);
+    if (afterUpdate.ok) {
+      expect(afterUpdate.data.items[0]?.data).toMatchObject({
+        nama: 'Budi Diperbarui',
+        email: 'budi.baru@example.test',
+        jenis_layanan: 'Identitas visual',
+      });
+    }
+
+    const invalidUpdate = await updateManualRecord('user-1', appId, made.data.id, 'intake_klien', {
+      nama: 'Budi',
+      email: 'salah',
+      jenis_layanan: 'Identitas visual',
+    });
+    expect(invalidUpdate.ok).toBe(false);
+    if (!invalidUpdate.ok) {
+      expect(invalidUpdate.code).toBe('VALIDATION');
+      expect(invalidUpdate.fieldErrors?.email).toBe(copy.validation.field.invalidEmail);
+    }
+
+    expect(await createManualRecord('user-2', appId, 'intake_klien', { nama: 'X' })).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    });
+    expect(
+      await updateManualRecord('user-2', appId, made.data.id, 'intake_klien', { nama: 'X' }),
+    ).toEqual({ ok: false, code: 'NOT_FOUND' });
+    expect(await deleteManualRecord('user-2', appId, made.data.id)).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    });
+    expect(
+      await listCollectionRecords('user-2', appId, { collectionKey: 'intake_klien' }),
+    ).toEqual({ ok: false, code: 'NOT_FOUND' });
+    expect(await getRecordManagementContext('user-2', appId)).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    });
+
+    await seedRecords(appId, syntheticVersion[0]!.id, 55);
+    const pageOne = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      page: 1,
+    });
+    expect(pageOne.ok).toBe(true);
+    if (pageOne.ok) {
+      expect(pageOne.data.total).toBe(56);
+      expect(pageOne.data.items).toHaveLength(50);
+      expect(pageOne.data.totalPages).toBe(2);
+      expect(pageOne.data.page).toBe(1);
+    }
+    const pageTwo = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      page: 2,
+    });
+    expect(pageTwo.ok).toBe(true);
+    if (pageTwo.ok) {
+      expect(pageTwo.data.items).toHaveLength(6);
+      expect(pageTwo.data.page).toBe(2);
+    }
+    const clamped = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+      page: 99,
+    });
+    expect(clamped.ok).toBe(true);
+    if (clamped.ok) expect(clamped.data.page).toBe(2);
+
+    expect(await deleteManualRecord('user-1', appId, made.data.id)).toEqual({
+      ok: true,
+      data: { id: made.data.id },
+    });
+    expect(await deleteManualRecord('user-1', appId, made.data.id)).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    });
+    expect(await countRecords(appId)).toBe(55);
+  });
+
+  it('validates manual records against the published version while published, not the draft', async () => {
+    const created = await createApp('user-1', 'intake-klien');
+    if (!created.ok) throw new Error('create app failed');
+    const appId = created.data.id;
+    const published = await publishApp('user-1', appId, { slug: 'manual-published' });
+    expect(published.ok).toBe(true);
+    if (!published.ok) return;
+
+    const draft = await loadDraft('user-1', appId);
+    if (!draft.ok) throw new Error('draft load failed');
+    const saved = await saveDraft('user-1', appId, {
+      document: { ...draft.data.document, collections: [] },
+      expectedRevision: draft.data.draftRevision,
+    });
+    expect(saved.ok).toBe(true);
+
+    const context = await getRecordManagementContext('user-1', appId);
+    expect(context.ok).toBe(true);
+    if (context.ok) {
+      expect(context.data.published).toBe(true);
+      expect(context.data.collections).toHaveLength(1);
+    }
+
+    const createdManual = await createManualRecord('user-1', appId, 'intake_klien', {
+      nama: 'Valid pada versi terbit',
+      email: 'terbit@example.test',
+      jenis_layanan: 'Situs web',
+    });
+    expect(createdManual.ok).toBe(true);
+    if (!createdManual.ok) return;
+    const rows = await sql<{ version_id: string }[]>`
+      SELECT version_id FROM app_records WHERE id = ${createdManual.data.id}
+    `;
+    expect(rows[0]?.version_id).toBe(published.data.versionId);
+    expect(
+      await createManualRecord('user-1', appId, 'intake_klien', {
+        nama: 'Valid',
+        email: 'valid@example.test',
+        jenis_layanan: 'Situs web',
+      }),
+    ).toMatchObject({ ok: true });
+
+    const updateInvalid = await updateManualRecord(
+      'user-1',
+      appId,
+      createdManual.data.id,
+      'intake_klien',
+      { nama: '', email: 'bukan', jenis_layanan: 'Salah' },
+    );
+    expect(updateInvalid.ok).toBe(false);
+    if (!updateInvalid.ok) expect(updateInvalid.code).toBe('VALIDATION');
   });
 });

@@ -55,6 +55,40 @@ export async function appRecordCount(appId: string): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
+export async function publishedVersionId(appId: string): Promise<string | null> {
+  const rows = await withTestDb(
+    (client) =>
+      client<{ published_version_id: string | null }[]>`
+        SELECT published_version_id FROM apps WHERE id = ${appId}
+      `,
+  );
+  return rows[0]?.published_version_id ?? null;
+}
+
+export async function seedTestRecords(
+  appId: string,
+  versionId: string,
+  collectionKey: string,
+  rows: ReadonlyArray<{ data: Record<string, unknown>; createdAt: string }>,
+): Promise<void> {
+  await withTestDb(async (client) => {
+    for (const row of rows) {
+      await client`
+        INSERT INTO app_records (id, app_id, version_id, collection_key, data, created_at, updated_at)
+        VALUES (
+          ${crypto.randomUUID()},
+          ${appId}::uuid,
+          ${versionId}::uuid,
+          ${collectionKey},
+          ${JSON.stringify(row.data)}::jsonb,
+          ${row.createdAt}::timestamptz,
+          ${row.createdAt}::timestamptz
+        )
+      `;
+    }
+  });
+}
+
 export async function latestAppRecord(
   appId: string,
 ): Promise<{ collectionKey: string; data: Record<string, unknown> } | null> {

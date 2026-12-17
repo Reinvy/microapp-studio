@@ -5,3 +5,10 @@ export interface PublicRecordRow {
 }
 
 export type RecordsByCollection = Record<string, PublicRecordRow[]>;
+
+export interface RecordListItem {
+  id: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}

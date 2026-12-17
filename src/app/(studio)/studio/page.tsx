@@ -93,6 +93,9 @@ export default async function StudioPage() {
                 <Link href={`/studio/${app.id}`} variant="inline">
                   {copy.studio.openEditor}
                 </Link>
+                <Link href={`/studio/${app.id}/data`} variant="subtle">
+                  {copy.studio.dataLink}
+                </Link>
                 <Link href={`/studio/${app.id}/settings`} variant="subtle">
                   {copy.studio.settingsLink}
                 </Link>

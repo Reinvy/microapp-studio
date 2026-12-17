@@ -131,3 +131,35 @@ Tidak ada P0/P1 terbuka.
 - E2E: 32 test Chromium lulus — publish review dengan slug editable/read-only, peringatan `publicRead`, loading, hasil URL + Salin + Buka aplikasi, navigasi `/a/intake-klien-demo` dan subhalaman, validasi form + submit tanpa reload, honeypot/ikatan rekaman, versi/restore/unpublish 404, serta axe publik + versi 1440/390.
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
 - Fixture e2e mempublikasikan aplikasi dengan slug `intake-klien-demo`; halaman publik tidak memuat data pemilik.
+
+## Stage 6 — Manajemen rekaman dan ekspor CSV
+
+- **Tanggal:** 2026-12-17
+- **Route:** `/studio/[appId]/data` (tab koleksi, pencarian, tabel desktop/daftar kartu mobile, Sheet detail, Sheet tambah/ubah), `GET /api/apps/[appId]/export/[collectionKey]`
+- **Viewport:** 1440×900 dan 390×844
+- **Playbook:** `critique` dan `audit` untuk permukaan Operate data
+- **Screenshot diperiksa:** `.impeccable/review/stage6-data-1440.png`, `stage6-data-390.png`, `stage6-data-detail-1440.png`, `stage6-data-form-390.png`
+- **Critique score:** 32/40 (Good) — halaman data mengikuti ritme editorial Studio: judul display, tab koleksi bergaris, toolbar cari/ekspor, tabel desktop yang dapat digulir horizontal di dalam wrapper, daftar kartu editorial di mobile, dan Sheet detail/form yang tenang. Aksi tambah memakai satu CTA utama; hapus selalu lewat konfirmasi inline di Sheet detail.
+- **Audit score:** 18/20 (Excellent) — axe 0 critical/serious pada halaman data 1440/390; tabel memakai header scope dan label, daftar mobile memakai label, field form berlabel dengan error per bidang, fokus Sheet native, tombol 44 px, tanpa overflow horizontal halaman di 390; CSV diunduh dengan header `text/csv; charset=utf-8` dan nama file aman.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `npx impeccable@latest detect --json http://localhost:3210/studio/01a28388-cf57-7215-94f9-30870c1e44c7/data` (APP_ID dari capture e2e Stage 6, DB test) → `[]` (exit 0). Detector URL tanpa cookie sesi mengikuti redirect `/login`; halaman data terautentikasi diverifikasi dengan axe Playwright, screenshot, e2e CRUD/unduhan, dan detector source. Port 3000 tetap dipegang proses proyek lain; server lokal dijalankan di 3210.
+- **PRD conflict:** tidak ada. Validasi memakai dokumen versi terbit saat ini bila published atau draft bila belum pernah terbit; kuota 5.000/aplikasi dan 20.000/akun dicek di server; CSV memakai BOM UTF-8, CRLF RFC 4180, prefix `'` untuk sel formula, dan streaming.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan / keputusan |
+|---|---|---|---|
+| S6-01 | P2 | Judul kartu mobile memakai bidang pertama apa adanya; bila bidang pertama opsional dan kosong, kartu menampilkan placeholder kosong sebagai judul. | Ditambahkan `recordHeadline` di `RecordsManager.client.tsx`: memilih nilai terisi pertama dari urutan bidang, dengan fallback waktu dibuat; e2e mobile dan screenshot 390 diperiksa ulang. |
+| S6-02 | P3 | Input tanggal native menampilkan placeholder locale browser (`mm/dd/yyyy`) sementara nilai divalidasi dan disimpan ISO `YYYY-MM-DD`. | Dipertahankan sebagai kontrol tanggal native yang aksesibel; validasi server menolak format/tanggal tidak valid dengan pesan Indonesia. |
+| S6-03 | P3 | Tabel desktop dengan tujuh bidang lebar dan mengandalkan scroll horizontal di dalam wrapper tabel. | Dipertahankan; scroll dibatasi di wrapper sehingga halaman tidak overflow, sementara mobile memakai daftar kartu yang menampilkan semua bidang. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration: 21 file, 159 test lulus (termasuk `tests/unit/csv.test.ts` escaping/BOM/CRLF/formula/filename, `tests/integration/csv-export.test.ts` streaming/kepemilikan/koleksi kosong, `tests/integration/records-quota.test.ts` CRUD manual, pencarian ILIKE, paginasi 50, isolasi, validasi versi terbit vs draft, kuota 5.000/20.000).
+- E2E: 34 test Chromium lulus — tambah/edit/hapus rekaman, validasi per bidang, pencarian case-insensitive + hapus pencarian, Sheet detail, kartu mobile 390, paginasi 50 (55 rekaman), unduhan CSV + header/filename/BOM/CRLF/formula, serta axe halaman data 1440/390.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
+- Route ekspor memerlukan sesi + kepemilikan; data terisolasi per pemilik.
