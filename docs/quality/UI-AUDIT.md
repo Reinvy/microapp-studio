@@ -231,3 +231,43 @@ Tidak ada P0/P1 terbuka.
 - E2E Chromium: **59 test** lulus — termasuk security headers/CSP nonce unik + hidrasi tanpa error CSP, keyboard-only login, fokus 3 px/offset 2 px, target sentuh 44 px, zoom 200% (720 px) untuk publik dan Studio/editor/data/versions/settings, reduced motion, error boundary, axe seluruh route utama 1440/390.
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus; `npm run load:test` lulus (GET 600 request 0 5xx p95 0 ms/p99 214 ms; POST 150 request 0 5xx p99 186 ms).
 - Restore drill `pg_dump` → database baru → `pg_restore` → verifikasi 8 tabel/baris/health 200 berhasil; detail di `docs/OPERATIONS.md`.
+
+## Stage 9 — Audit dan critique final rilis v4.0.0
+
+- **Tanggal:** 2026-12-17
+- **Commit terverifikasi:** `18b6dfe` (clean install `npm ci`, build, test, e2e, load, Lighthouse, detector dijalankan ulang); tag rilis `v4.0.0`.
+- **Route utama diaudit:** `/`, `/templates`, `/templates/[slug]`, `/login`, `/studio`, `/studio/new`, `/studio/[appId]`, `/studio/[appId]/data`, `/studio/[appId]/versions`, `/studio/[appId]/settings`, `/settings`, `/a/[slug]`, `/privacy`, `/terms`, `not-found`, `error.tsx`, `global-error.tsx`.
+- **Viewport:** 1440×900 desktop dan 390×844 mobile; zoom 200% (720×900) untuk publik dan Studio; 360/1920 untuk smoke lintas-browser; `prefers-reduced-motion: reduce`.
+- **Playbook:** `critique` dan `audit` final semua route utama, plus regresi Stage 7/8.
+- **Screenshot final dihasilkan dan diperiksa:** `.impeccable/review/stage9-{landing,templates,template-detail,login,privacy,terms,studio,studio-new,editor,data,public-app}-{1440,390}.png` (22 file). Seluruh route juga diukur `documentElement.scrollWidth - innerWidth` (overflow ≤1) dan diaudit axe pada kedua viewport; screenshot representatif landing, templates, template-detail, login, privacy, public app, data, dan editor ditinjau visual (legal/studio lain konsisten dengan audit Stage 7/8).
+- **Critique score final:** landing 35/40 (Excellent), template 33/40 (Good), Studio/editor 34/40 (Good), data/settings 34/40 (Good), login/legal 35/40 (Excellent) — tidak ada AI slop, glassmorphism, blob, stok foto, logo/testimoni/metrik fiktif, atau dekorasi berlebih; satu aksi utama per layar.
+- **Audit score final:** 18/20 (Excellent) — axe 0 critical/serious untuk seluruh route utama 1440/390; fokus keyboard 3 px + offset 2 px; target sentuh aksi utama ≥44 px; reduced motion 0 s dengan state tetap terlihat; error boundary menampilkan ID error; zoom 200% tanpa clipping.
+- **Detector source:** `npx impeccable@latest detect --json src/app` → `[]`; `src/components` → `[]` (exit 0).
+- **Detector URL:** `http://localhost:3210/`, `/templates`, `/login`, `/privacy` pada production server lokal → `[]` (exit 0). Port 3000 tetap dipegang proses proyek lain; tidak dihentikan, server lokal memakai 3210.
+
+### Lighthouse dan browser final
+
+| Route | Performance | Accessibility | LCP | CLS | TBT |
+|---|---|---|---|---|---|
+| `/` | 100 | 100 | 0,91 s | 0 | 60 ms |
+| `/templates` | 100 | 100 | 0,90 s | 0 | 55 ms |
+| `/templates/intake-klien` | 100 | 100 | 0,91 s | 0 | 56 ms |
+
+| Mesin | Viewport diuji | Route smoke | Hasil |
+|---|---|---|---|
+| Chromium (Playwright) | 390, 1440, 720 zoom 200% | seluruh route utama + ax e2e | Lulus, 0 overflow, 59 e2e |
+| Firefox (Playwright) | 360, 1920 | `/`, `/templates`, `/login`, `/privacy` | Lulus, status 200, H1 ada, 0 overflow |
+| WebKit (Playwright) | 360, 1920 | `/`, `/templates`, `/login`, `/privacy` | Lulus, status 200, H1 ada, 0 overflow |
+| WebKit profil iPhone 13 | 390×844 | `/`, `/templates`, `/login`, `/privacy` | Lulus, status 200, H1 ada, 0 overflow (proxy engine Safari iOS 16+) |
+
+Catatan lingkungan: host Linux ini tidak memiliki perangkat fisik iOS Safari 16+; profil WebKit iPhone 13 dijalankan sebagai proxy engine dan lulus. WebKit smoke memakai library runtime lokal ICU 74/libjpeg 8 di cache browser karena host Fedora tidak menyediakan paket apt Ubuntu; tidak ada perubahan repo. Ini satu-satunya bagian acceptance NFR-BROWSER-01 yang tidak dijalankan pada perangkat fisik dan dicatat transparan.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka. Temuan P2/P3 Stage 7/8 (CTA mobile, robots/sitemap dinamis, boundary 404, fokus 2 px, target 36 px) sudah diperbaiki; P3 native date input (`mm/dd/yyyy`), halaman galeri panjang karena demo hidup, dan breadcrumb 32 px dipertahankan dengan alasan terdokumentasi.
+
+### Verifikasi final
+
+- Clean install `rm -rf node_modules .next && npm ci` → exit 0; `docker compose up -d db`, `npm run db:migrate` → exit 0.
+- `npm run typecheck`, `npm run lint`, `npm run build` → exit 0; `npm run test` → 28 file, 181 test lulus; `E2E_PORT=3210 npm run test:e2e` → 59 test lulus; `npm run load:test` → 30 s × 2 skenario, 0 5xx, p95 0 ms, p99 216/185 ms, exit 0.
+- Lighthouse final dijalankan pada production server lokal (3210) dengan output `/tmp/microapp-lighthouse-home.json`, `/tmp/microapp-lighthouse-templates.json`, `/tmp/microapp-lighthouse-template-detail.json`.
