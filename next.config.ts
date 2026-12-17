@@ -1,4 +1,9 @@
 import type { NextConfig } from 'next';
+import { securityHeaders } from './src/modules/security/headers';
+
+const globalSecurityHeaders = Object.entries(
+  securityHeaders(process.env.NODE_ENV === 'production'),
+).map(([key, value]) => ({ key, value }));
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -14,6 +19,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        source: '/:path*',
+        headers: globalSecurityHeaders,
+      },
       {
         source: '/a/:path*',
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],

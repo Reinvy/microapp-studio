@@ -80,8 +80,8 @@
 
 .nameInput:focus {
   border-bottom-color: var(--color-fg);
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
   background: var(--color-surface);
 }
 

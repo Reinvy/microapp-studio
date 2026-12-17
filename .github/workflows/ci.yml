@@ -69,6 +69,9 @@ jobs:
       - name: End-to-end tests
         run: npm run test:e2e
 
+      - name: Load test
+        run: npm run load:test
+
       - name: Impeccable source detection
         if: always()
         run: |

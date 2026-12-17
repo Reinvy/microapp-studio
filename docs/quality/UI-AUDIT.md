@@ -198,3 +198,36 @@ Tidak ada P0/P1 terbuka.
 - E2E: 53 test Chromium lulus — termasuk `tests/e2e/landing.spec.ts` (SSR hero/CTA, urutan section, tab plate + submit demo tanpa POST, mobile 390, tautan mati), `tests/e2e/seo.spec.ts` (metadata unik, canonical absolut, OG tanpa gambar eksternal, robots, sitemap 10 URL, legal `SUPPORT_EMAIL`, noindex `/a/**`), `tests/e2e/errors.spec.ts` (404 Indonesia untuk route asing/legacy/template asing, error boundary ID + pemulihan), dan axe seluruh route publik di 1440/390.
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
 - Tidak ada tautan mati internal dari `/`, `/templates`, `/templates/intake-klien`, `/privacy`, `/terms`.
+
+## Stage 8 — Hardening keamanan, loading/error state, fokus, zoom, dan reduced motion
+
+- **Tanggal:** 2026-12-17
+- **Route diaudit:** `/studio`, `/studio/new`, `/studio/[appId]`, `/studio/[appId]/data`, `/studio/[appId]/versions`, `/studio/[appId]/settings`, `/settings`, `/login`, `/`, `/templates`, `/privacy`, `/terms`, `error.tsx`, `global-error.tsx`.
+- **Viewport:** 1440×900, 390×844, dan 720×900 (ekuivalen zoom 200% pada layar 1440), plus `prefers-reduced-motion: reduce`.
+- **Playbook:** `critique` dan `audit` final pada route yang diubah (editor, data, settings, loading/pending state, focus ring, target sentuh) serta regresi landing/template.
+- **Screenshot diperiksa:** `.impeccable/review/stage8-editor-1440.png`, `stage8-editor-390.png`, `stage8-studio-390.png`; screenshot Stage 7 untuk landing/legal/template tidak berubah visual.
+- **Critique score:** Studio/editor 34/40 (Good) — hirarki editorial dan panel terstruktur tetap konsisten, aksi utama jelas, state tersimpan/pending terbaca; ruang panel kiri-kanan seimbang, tidak ada kartu generik atau dekorasi berlebih. Data/settings 34/40 (Good) — tabel/daftar kartu mobile, empty state, dan form pengaturan konsisten dengan token Atelier.
+- **Audit score:** 18/20 (Excellent) — axe 0 critical/serious di 59 e2e test; fokus keyboard terlihat 3 px + offset 2 px; tombol aksi utama ≥44 px; tidak ada overflow horizontal pada 390/720 px untuk publik dan Studio; reduced motion 0 s dan state tetap terlihat; error boundary menampilkan ID error.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `http://localhost:3210/`, `/templates`, `/login`, `/privacy` pada `next start` produksi lokal → `[]` (exit 0).
+- **PRD conflict:** tidak ada. Loading state memakai pending/loading button, status editor, live region form, toast, dan Skeleton primitive; route loading boundary tidak dipasang pada `(studio)` karena membuat respons streamed `notFound()` kehilangan status HTTP 404 (lihat S8-01).
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan / keputusan |
+|---|---|---|---|
+| S8-01 | P2 | `src/app/(studio)/loading.tsx` yang ditambahkan sempat membuat `/studio/new?template=tidak-ada` mengembalikan HTTP 200 (streaming boundary) alih-alih 404. | Boundary dihapus; state loading tetap tersedia pada tombol pending, status editor, toast, live region, dan `Skeleton`. `tests/e2e/auth-studio.spec.ts` kembali memverifikasi 404. |
+| S8-02 | P2 | `.nameInput:focus` memakai outline 2 px, di bawah standar 3 px + offset 2 px. | Diubah ke `var(--focus-width)` dan `var(--focus-offset)`; test e2e computed style memverifikasi 3 px/2 px. |
+| S8-03 | P2 | Tombol aksi `Tambah halaman`/`Tambah blok` dan tombol kecil panel koleksi memakai `min-height: 36px`. | Dinaikkan ke `min-height: 44px`; screenshot 1440/390 dan pengukuran target sentuh e2e lulus. |
+| S8-04 | P3 | Breadcrumb link tetap `min-height: 32px` (di atas minimum WCAG 2.2 24 px, bukan aksi utama). | Dipertahankan; seluruh aksi utama baru/dipublikasikan/editor/form terukur ≥44 px. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration + security: 28 file, **181 test** lulus (termasuk 22 test security/schema/health baru).
+- E2E Chromium: **59 test** lulus — termasuk security headers/CSP nonce unik + hidrasi tanpa error CSP, keyboard-only login, fokus 3 px/offset 2 px, target sentuh 44 px, zoom 200% (720 px) untuk publik dan Studio/editor/data/versions/settings, reduced motion, error boundary, axe seluruh route utama 1440/390.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus; `npm run load:test` lulus (GET 600 request 0 5xx p95 0 ms/p99 214 ms; POST 150 request 0 5xx p99 186 ms).
+- Restore drill `pg_dump` → database baru → `pg_restore` → verifikasi 8 tabel/baris/health 200 berhasil; detail di `docs/OPERATIONS.md`.

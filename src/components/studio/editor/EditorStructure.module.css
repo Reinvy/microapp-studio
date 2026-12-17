@@ -30,7 +30,7 @@
 }
 
 .addButton {
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px var(--space-12);
   font-size: var(--text-14);
   line-height: var(--leading-20);
