@@ -9,6 +9,6 @@ MicroApp Studio adalah studio web cloud-first untuk menyusun, menerbitkan, dan m
 
 ## Status
 
-Status: **belum diimplementasikan**. v3 dihapus; riwayat ada di git. Repo ini masih berisi kode v3 sampai Stage 1 Execution Prompt dijalankan.
+Status: **fondasi v4 (Stage 1)**. Repositori sudah di-cutover ke satu aplikasi Next.js 16 + PostgreSQL 16 + Drizzle dengan validasi environment, migrasi awal, health check, dan runner test. Fitur UI, autentikasi, editor, publikasi, dan operasional masih dikerjakan sesuai urutan `docs/EXECUTION-PROMPT.md`.
 
-Implementasi v4 dimulai dengan mengeksekusi `docs/EXECUTION-PROMPT.md`. Lisensi Apache-2.0, lihat [LICENSE](LICENSE).
+Lisensi Apache-2.0, lihat [LICENSE](LICENSE).

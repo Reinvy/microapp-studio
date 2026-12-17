@@ -1,0 +1,33 @@
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+FROM node:24-alpine AS builder
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production
+ENV APP_URL=http://localhost:3000
+ENV DATABASE_URL=postgresql://microapp:microapp@127.0.0.1:5432/microapp_studio
+ENV BETTER_AUTH_SECRET=docker-build-placeholder-secret-at-least-32-chars
+ENV EMAIL_TRANSPORT=resend
+ENV EMAIL_FROM=MicroApp Studio <noreply@example.test>
+ENV RESEND_API_KEY=re_docker_build_placeholder
+ENV SUPPORT_EMAIL=support@example.test
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN npm run build
+
+FROM node:24-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+USER nextjs
+EXPOSE 3000
+CMD ["node", "server.js"]

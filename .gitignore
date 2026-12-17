@@ -1,61 +1,29 @@
 # Dependencies
 node_modules/
-.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
 
-# Build output
+# Next.js build output
 .next/
-out/
-build/
-dist/
-target/
-*.tsbuildinfo
 next-env.d.ts
+*.tsbuildinfo
 
-# Generated binaries and tooling
-*.wasm
-wasm/
-.tooling/
-.browsers/
-*.apk
-*.aab
-.dart_tool/
-.tool-versions.local
-
-# Coverage and test artifacts
-coverage/
-e2e-output/
-e2e-report/
-e2e-results.json
-e2e-summary.md
-test-results/
-playwright-report/
-browsers/
-
-# Local secrets and env
+# Local environment files (never commit secrets)
 .env*
 !.env.example
-.github_token
-*.pem
+!.env.test.example
+
+# Impeccable review artifacts
+.impeccable/review/
+
+# Temporary files
+.tmp/
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/
+
+# Test coverage
+coverage/
 
 # Editor and OS
 .DS_Store
-.idea/
-.vscode/
-
-# Deploy
-.vercel
-
-# Generated sandbox bootstrap (build:sandbox)
-public/sandbox-bootstrap.js
-
-# Generated core wasm published for the host (build:core)
-apps/studio-web/public/wasm/
-
-# sqlite-wasm runtime copies (build:sqlite)
-apps/studio-web/public/sqlite-wasm/
