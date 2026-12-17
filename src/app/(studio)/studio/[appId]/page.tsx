@@ -1,14 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { EditorPreview } from '@/components/studio/EditorPreview.client';
-import { Badge } from '@/components/ui/Badge';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { ArrowLeftIcon } from '@/components/ui/icons';
-import { Link } from '@/components/ui/Link';
 import { actionErrorMessage } from '@/lib/action-copy';
 import { copy } from '@/lib/copy';
 import { requireUserForPage } from '@/modules/accounts/server/session';
 import { loadDraft } from '@/modules/apps/server/apps';
+import { EditorClient } from './editor-client';
 import styles from '../studio.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -39,30 +36,13 @@ export default async function EditorPage({ params }: EditorPageProps) {
   const draft = result.data;
 
   return (
-    <div className={styles.editorPage}>
-      <header className={styles.editorHeader}>
-        <div className={styles.editorHeaderTop}>
-          <Link href="/studio" variant="subtle" className={styles.backLink}>
-            <ArrowLeftIcon />
-            <span>{copy.editor.backToStudio}</span>
-          </Link>
-          <Link href={`/studio/${draft.id}/settings`} variant="ctaSecondary">
-            {copy.studio.settingsLink}
-          </Link>
-        </div>
-        <div className={styles.editorTitleRow}>
-          <h1 className={styles.editorTitle}>{draft.name}</h1>
-          <Badge tone={draft.status === 'published' ? 'published' : 'draft'}>
-            {draft.status === 'published' ? copy.studio.statusPublished : copy.studio.statusDraft}
-          </Badge>
-        </div>
-      </header>
-      <div className={styles.previewFrame}>
-        <div className={styles.previewBar}>
-          <span className={styles.previewLabel}>{copy.editor.previewLabel}</span>
-        </div>
-        <EditorPreview document={draft.document} />
-      </div>
-    </div>
+    <EditorClient
+      appId={draft.id}
+      initialName={draft.name}
+      initialDocument={draft.document}
+      initialRevision={draft.draftRevision}
+      initialSlug={draft.slug}
+      initialStatus={draft.status}
+    />
   );
 }

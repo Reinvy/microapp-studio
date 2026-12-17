@@ -67,3 +67,35 @@ Tidak ada P0/P1 terbuka.
 - E2E: 17 test Chromium lulus (auth gate dan redirect `next`, login magic link via `file` outbox, atribut cookie sesi, sign out, tautan bekas menampilkan pesan invalid, buat dari template dan kosong, reload draft, rename/tema/hapus aplikasi, profil/tema/System color scheme/hapus akun, axe 1440/390).
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
 - Katalog/template publik tetap Lacquer; Studio dan editor awal mengikuti tema Studio; preview tidak menulis DB.
+
+## Stage 4 — Editor penuh dan pratinjau hidup
+
+- **Tanggal:** 2026-12-17
+- **Route:** `/studio/[appId]` (editor), Sheet Kelola koleksi, mode Pratinjau, Sheet review Terbitkan
+- **Viewport:** 1440×900, 768×1024, dan 390×844 (mulai 768–1199 panel samping menjadi Sheet; di bawah 768 bottom tab `Struktur`, `Tambah`, `Atur`)
+- **Playbook:** `critique` dan `audit` untuk permukaan Operate editor
+- **Screenshot diperiksa:** `.impeccable/review/stage4-editor-1440.png`, `stage4-editor-768.png`, `stage4-editor-390.png`, `stage4-collections-1440.png`, `stage4-preview-1440.png`, `stage4-review-1440.png` (plus `stage4-initial-*`, `stage4-block-1440.png` untuk smoke awal)
+- **Critique score:** 31/40 (Good) — panel kiri/kanan 240/320 px, stage pratinjau, Sheet, dan bottom tab mengikuti hierarki Atelier Editorial; temuan utama adalah keterbacaan judul di panel kiri yang langsung diperbaiki. Status simpan, toggle perangkat, dan aksi publikasi tetap satu baris logis di desktop dan melipat rapi di 390 px.
+- **Audit score:** 18/20 (Excellent) — axe 0 critical/serious di editor 1440/768/390 (termasuk panel `Atur` terbuka di tablet); target sentuh ≥44 px; field Inspector berlabel; fokus error pertama review terverifikasi; tidak ada overflow horizontal halaman di 390 px.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `npx impeccable@latest detect --json http://localhost:3210/studio/01a28367-5f13-70c0-b8c7-db6cbd45eff1` (app ID dibuat e2e) → `[]` (exit 0). Karena detector URL tidak memiliki opsi cookie sesi, request tanpa sesi diarahkan ke `/login`; seluruh permukaan editor terautentikasi diverifikasi dengan axe Playwright, screenshot, dan detector source. Port 3000 tetap dipegang proses proyek lain; server lokal dijalankan di 3210.
+- **PRD conflict:** tidak ada. Inspector hanya schema-only (tanpa color/font picker, input px, CSS, atau layout bebas); pratinjau tidak menulis `app_records`; tidak ada drag-and-drop.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan |
+|---|---|---|---|
+| S4-01 | P2 | Di panel Struktur 240 px, judul halaman dan blok terpotong menjadi “Ha…” karena tiga tombol aksi 44 px berbagi baris yang sama dengan judul. | Tombol naik/turun/hapus dipindah ke baris aksi di bawah judul (`EditorStructure.module.css`); judul dan ringkasan blok kini terbaca utuh tanpa mengurangi target sentuh. Screenshot 1440/768/390 diperiksa ulang. |
+| S4-02 | P3 | Di 390 px top bar melipat menjadi beberapa baris sehingga area atas lebih tinggi sebelum stage. | Dipertahankan: semua kontrol (nama inline, status, toggle 390/1280, Pratinjau, Terbitkan) tetap terlihat tanpa overflow horizontal dan setiap target ≥44 px; stage tetap penuh lebar layar. |
+| S4-03 | P3 | Ringkasan blok di panel kiri memotong teks konten panjang dengan elipsis. | Dipertahankan agar daftar blok tetap dapat dipindai; teks lengkap tetap tersedia di stage dan Inspector, dan accessible label tombol memakai ringkasan yang sama. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration: 15 file, 129 test lulus (termasuk `tests/unit/history.test.ts` batas 50 langkah/reset/selection, `tests/unit/editor-validation.test.ts` invariant path, batas 8 halaman/40 blok/12 bidang, referensi rusak, serta integration draft revision/409).
+- E2E: 28 test Chromium lulus — shell responsif 1440/768/390, edit nama inline, toggle perangkat 390/1280, halaman CRUD/reorder/path, tujuh tipe blok + Inspector schema-only + inline delete, Sheet koleksi CRUD/publicRead/referensi, debounce autosave, konflik + Muat versi terbaru, retry 1/2/4/8 detik + Coba lagi, pratinjau lokal tanpa `app_records`, review validasi + fokus error pertama + flush sebelum review, shortcut undo/redo/Ctrl+S, reduced motion, axe editor 1440/768/390.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
+- Preview mode tidak menulis jaringan/DB; screenshot dan detector source bersih.

@@ -100,7 +100,7 @@ test.describe('authentication and Studio', () => {
     await page.getByRole('button', { name: 'Mulai kosong' }).click();
     await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
     const blankAppId = page.url().split('/').pop() ?? '';
-    await expect(page.getByRole('heading', { level: 1, name: 'Aplikasi baru' })).toBeVisible();
+    await expect(page.getByLabel('Nama aplikasi')).toHaveValue('Aplikasi baru');
     await expect(page.getByRole('heading', { level: 1, name: 'Halaman 1' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Halaman 1' })).toBeVisible();
@@ -130,7 +130,7 @@ test.describe('authentication and Studio', () => {
     await page.reload();
     await page.goto(`/studio/${blankAppId}`);
     await expect(page.locator('[data-theme="moss"]').first()).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1, name: 'Toko Baru' })).toBeVisible();
+    await expect(page.getByLabel('Nama aplikasi')).toHaveValue('Toko Baru');
 
     await page.goto(`/studio/${blankAppId}/settings`);
     await page.getByLabel('Ketik nama aplikasi untuk konfirmasi').fill('Salah');

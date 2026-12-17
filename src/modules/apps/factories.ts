@@ -51,7 +51,7 @@ function uniqueKey(base: string, existingKeys: Iterable<string>): string {
   }
 }
 
-function pagePathFromTitle(title: string, existingPaths: readonly string[]): string {
+export function generatePagePath(title: string, existingPaths: readonly string[]): string {
   const normalized = title
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -82,7 +82,7 @@ export function createPage(options: CreatePageOptions = {}): Page {
   const path =
     existingPages.length === 0
       ? ''
-      : pagePathFromTitle(
+      : generatePagePath(
           title,
           existingPages.map((page) => page.path),
         );

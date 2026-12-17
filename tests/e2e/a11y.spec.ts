@@ -60,3 +60,34 @@ for (const viewport of [
     });
   });
 }
+
+test.describe('editor accessibility 768px', () => {
+  test.use({ viewport: { width: 768, height: 1024 } });
+
+  test('editor has zero critical or serious axe violations at tablet width', async ({
+    page,
+  }) => {
+    await loginWithMagicLink(page, uniqueEmail('axe-editor-tablet'));
+    await page.goto('/studio/new');
+    await page.getByRole('button', { name: 'Mulai kosong' }).click();
+    await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+    await page.evaluate(() => document.fonts.ready);
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const severe = results.violations.filter(
+      (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+    );
+    expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Atur', exact: true }).click();
+    await page.evaluate(() => document.fonts.ready);
+    const sheetResults = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    const severeSheet = sheetResults.violations.filter(
+      (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+    );
+    expect(severeSheet, JSON.stringify(severeSheet, null, 2)).toEqual([]);
+  });
+});

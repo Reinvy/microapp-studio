@@ -24,7 +24,7 @@ export type CalloutTone = (typeof CALLOUT_TONES)[number];
 const keySchema = z.string().regex(KEY_PATTERN);
 const uuidV4Schema = z.string().regex(UUID_V4_PATTERN);
 
-function isAllowedLinkUrl(value: string): boolean {
+export function isAllowedLinkUrl(value: string): boolean {
   try {
     const url = new URL(value);
     if (url.protocol === 'https:') return Boolean(url.hostname);

@@ -85,7 +85,7 @@ const config = [
     },
   },
   {
-    files: ['src/components/**/*.{ts,tsx}', '**/*.client.tsx'],
+    files: ['src/components/**/*.{ts,tsx}', '**/*.client.tsx', '**/*-client.tsx'],
     rules: {
       'no-restricted-imports': [
         'error',

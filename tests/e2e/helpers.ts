@@ -27,6 +27,34 @@ export async function clearRateLimits(): Promise<void> {
   }
 }
 
+async function withTestDb<T>(query: (client: postgres.Sql) => Promise<T>): Promise<T> {
+  ensureTestEnvLoaded();
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is required for e2e checks');
+  const client = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
+  try {
+    return await query(client);
+  } finally {
+    await client.end({ timeout: 5 });
+  }
+}
+
+export async function draftRevision(appId: string): Promise<number> {
+  const rows = await withTestDb(
+    (client) =>
+      client<{ draft_revision: number }[]>`SELECT draft_revision FROM apps WHERE id = ${appId}`,
+  );
+  return rows[0]?.draft_revision ?? 0;
+}
+
+export async function appRecordCount(appId: string): Promise<number> {
+  const rows = await withTestDb(
+    (client) =>
+      client<{ count: number }[]>`SELECT count(*)::int AS count FROM app_records WHERE app_id = ${appId}`,
+  );
+  return rows[0]?.count ?? 0;
+}
+
 async function findOutboxEmail(to: string): Promise<OutboxEmail | null> {
   const dir = emailOutboxDir();
   let files: string[] = [];
