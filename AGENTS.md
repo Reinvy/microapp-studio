@@ -1,84 +1,52 @@
----
-id: DOC-AGENTS
-title: AGENTS
-status: accepted
-owner: architecture
-prd_refs: ["§1 Visi dan Prinsip", "§12 Definisi Selesai"]
----
-
 # AGENTS
 
-## Source of Truth
+## Sumber kebenaran
 
-1. [docs/00-foundation/PRD-v3.0.md](docs/00-foundation/PRD-v3.0.md) — ruang lingkup dan produk.
-2. [DESIGN.md](DESIGN.md) — nilai visual kanonik.
-3. [docs/03-specs/](docs/03-specs/01-app-shell.md) — requirement dan acceptance.
-4. [docs/04-flows/](docs/04-flows/README.md) — perilaku pengguna.
-5. [docs/07-rules/](docs/07-rules/README.md) — aturan implementasi.
+- [docs/PRD.md](docs/PRD.md) adalah satu-satunya spesifikasi produk dan sumber kebenaran.
+- [docs/EXECUTION-PROMPT.md](docs/EXECUTION-PROMPT.md) adalah urutan eksekusi Stage 1–9 beserta gate, commit, dan push.
+- Jika PRD dan kode atau dokumen lama bertentangan, PRD menang. Kode v3 hanya dipertahankan sampai Stage 1 prompt dan tidak boleh dijadikan rujukan perilaku baru.
 
-Jika dokumen bertentangan: PRD menang untuk ruang lingkup, DESIGN.md menang untuk visual, spec menang untuk acceptance.
+## Larangan
 
-## Commands
+- Dilarang menghidupkan kembali Rust/WASM, Tailwind, claymorphism, SQLite/OPFS, iframe/MUIP, `.mapp`, atau mode tanpa akun.
+- Jangan memakai dependency di luar daftar PRD, kecuali test-only devDependency yang diizinkan PRD (`@testing-library/*`, `jsdom`, `autocannon`).
+- Jangan memakai `any`, `@ts-ignore`, atau `eslint-disable` tanpa komentar alasan.
+- Jangan memakai `dangerouslySetInnerHTML`, HTML pengguna, script pengguna, atau iframe di aplikasi publik.
+- Jangan menaruh teks UI literal di komponen; gunakan kamus terketik `src/lib/copy.ts`.
+- Jangan commit rahasia, `.env`, atau output `.impeccable/review/`.
 
-```bash
-npm run dev
-npm test
-npm run typecheck
-npm run lint
-npm run build
-npm run e2e
-npm run docs:check
-npm run verify:web
-```
+## Gate dan perintah
 
-## Invariants
-
-- **Web-only.** Tidak ada Flutter, native, desktop bundle, Go server, atau backend wajib.
-- **Zero-account.** Tidak ada login, registrasi, atau cloud sync.
-- **Zero-telemetry.** Tidak ada analytics, beacon, atau pelacakan.
-- **Local-first.** Data di OPFS; IndexedDB hanya untuk `CryptoKey` dan metadata.
-- **Zero-privilege.** Micro-app tidak mendapat akses sebelum consent JIT.
-- **Satu kanal.** App berkomunikasi hanya lewat bridge.
-- **Tanpa eksekusi dinamis.** Tidak ada `eval`, `new Function`, atau HTML mentah.
-- **Clay tokens.** Komponen memakai `--mads-*`; tidak ada nilai visual literal.
-- **A11y.** WCAG 2.2 AA, keyboard, fokus, reduced motion.
-- **Docs-first.** Perubahan kontrak dimulai dari dokumen.
-
-## SDD Gate
-
-1. Requirement ada di spec.
-2. Perilaku ada di flow.
-3. Aturan ada di rules.
-4. Test dan smoke dijalankan.
-5. Status dicatat di evidence dan matriks.
-
-Jangan menaikkan status menjadi `implemented` tanpa bukti di [baseline](docs/08-quality/evidence/baseline.md).
-
-## Batas Kerja
-
-- Jangan mengubah `packages/core-rust` tanpa review kripto.
-- Jangan melonggarkan CSP, sandbox, atau permission.
-- Jangan menambah dependency yang memerlukan server atau telemetry.
-- Jangan membuat dokumen arsip baru; git history adalah arsip.
-- Jangan menyentuh kode runtime saat tugas hanya dokumentasi.
-
-## Verifikasi Sebelum PR
+Gate produksi mengikuti PRD §13. Perintah utama dari root repo:
 
 ```bash
-node scripts/check-docs.mjs --strict
-node scripts/generate-catalog.mjs --check
-npm test
+docker compose up -d db
+npm ci
+npm run db:migrate
 npm run typecheck
 npm run lint
+npm run test
 npm run build
+npm run test:e2e
+npm run load:test
+npx impeccable detect --json src/app
 ```
 
-## Eskalasi
+- `npm run test` menjalankan Vitest unit + integration dan membutuhkan `DATABASE_URL`; CI menyediakan PostgreSQL 16.
+- Sebelum gate e2e pertama, jalankan `npx playwright install chromium`.
+- Lighthouse memakai `CHROME_PATH` dari `chromium.executablePath()` dan perintah PRD §12 pada `next start` production.
+- Gate stage, path test yang diharapkan, dan perintah verifikasi tambahan ada di `docs/EXECUTION-PROMPT.md`. Jika environment memblokir PostgreSQL, coba `docker compose up -d db`; jika tetap gagal, berhenti dan laporkan blokir tanpa melewati gate.
 
-| Situasi | Tindakan |
-|---|---|
-| Perubahan manifest/bridge/permission | RFC + review security |
-| Perubahan token/komponen core | Review design + a11y |
-| Perubahan kripto/format package | Review security + architecture |
-| Konflik dokumen | Perbaiki dokumen, jangan memilih diam-diam |
-| Gate gagal | Blokir merge; perbaiki penyebab |
+## Commit dan push
+
+- Mulai dari HEAD saat ini dengan branch `rewrite/v4`, lalu push branch awal dengan `git push -u origin rewrite/v4`.
+- Kerjakan Stage 1–9 berurutan. Setelah setiap stage, jalankan seluruh gate stage sampai lulus, lalu `git add -A`, commit dengan pesan yang ditentukan, dan `git push origin rewrite/v4`.
+- Satu stage adalah satu commit yang memuat semua perbaikan dan hasil gate stage tersebut. Jangan push commit parsial sebelum gate lulus, jangan force-push, dan jangan squash antar-stage.
+- Akhiri dengan tag `v4.0.0` di Stage 9 dan push commit serta tag sesuai `docs/EXECUTION-PROMPT.md`.
+- Jika `git push` gagal, berhenti dan laporkan error; jangan force-push.
+
+## Batas kerja
+
+- Pada kondisi repo setelah cutover dokumen ini, kode v3 dan `.gitignore` tidak disentuh sampai Stage 1 Execution Prompt dijalankan.
+- Dua dokumen kanonik untuk spesifikasi produk dan urutan eksekusi adalah `docs/PRD.md` dan `docs/EXECUTION-PROMPT.md`; dokumen v3 sudah dihapus dan tidak boleh dihidupkan kembali. Dokumen pendukung yang dibuat selama eksekusi (`PRODUCT.md`, `DESIGN.md`, `docs/OPERATIONS.md`, `docs/quality/UI-AUDIT.md`, `docs/quality/ACCEPTANCE.md`) tetap berada di bawah PRD.
+- Jangan mengklaim gate atau fitur yang belum dijalankan dan diverifikasi.
