@@ -2,17 +2,31 @@ import type { Metadata } from 'next';
 import { TemplateDemo } from '@/components/templates/TemplateDemo.client';
 import { Link } from '@/components/ui/Link';
 import { copy, interpolate } from '@/lib/copy';
+import { publicPageMetadata } from '@/lib/seo';
 import { templateCatalog } from '@/modules/templates/catalog';
 import styles from './templates.module.css';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: copy.templates.metaTitle,
-  description: copy.templates.metaDescription,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return publicPageMetadata({
+    path: '/templates',
+    title: copy.templates.metaTitle,
+    description: copy.templates.metaDescription,
+  });
+}
 
-export default function TemplatesPage() {
+interface TemplatesPageProps {
+  searchParams: Promise<{ e2eError?: string | string[] }>;
+}
+
+export default async function TemplatesPage({ searchParams }: TemplatesPageProps) {
+  const query = await searchParams;
+  const errorFlag = Array.isArray(query.e2eError) ? query.e2eError[0] : query.e2eError;
+  if (process.env.MICROAPP_E2E === '1' && errorFlag === '1') {
+    throw new Error('E2E error boundary trigger');
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.pageHeader}>

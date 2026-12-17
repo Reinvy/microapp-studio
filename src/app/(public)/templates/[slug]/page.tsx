@@ -4,6 +4,7 @@ import { TemplateDemo } from '@/components/templates/TemplateDemo.client';
 import { Link } from '@/components/ui/Link';
 import { ArrowLeftIcon } from '@/components/ui/icons';
 import { copy, interpolate } from '@/lib/copy';
+import { publicPageMetadata } from '@/lib/seo';
 import { getTemplate } from '@/modules/templates/catalog';
 import styles from '../templates.module.css';
 
@@ -17,12 +18,13 @@ export async function generateMetadata({ params }: TemplatePageProps): Promise<M
   const { slug } = await params;
   const template = getTemplate(slug);
   if (!template) {
-    return { title: copy.templates.metaTitle };
+    return { title: copy.templates.metaTitle, robots: { index: false, follow: false } };
   }
-  return {
+  return publicPageMetadata({
+    path: `/templates/${template.slug}`,
     title: interpolate(copy.templates.metaTitlePattern, { name: template.name }),
     description: template.description,
-  };
+  });
 }
 
 export default async function TemplateDetailPage({ params }: TemplatePageProps) {

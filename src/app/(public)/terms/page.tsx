@@ -1,0 +1,47 @@
+import type { Metadata } from 'next';
+import { LegalText } from '@/components/legal/LegalText';
+import { copy } from '@/lib/copy';
+import { getEnv } from '@/lib/env';
+import { publicPageMetadata } from '@/lib/seo';
+import styles from '../legal.module.css';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  return publicPageMetadata({
+    path: '/terms',
+    title: copy.legal.terms.metaTitle,
+    description: copy.legal.terms.metaDescription,
+  });
+}
+
+export default function TermsPage() {
+  const supportEmail = getEnv().SUPPORT_EMAIL ?? copy.legal.supportEmailFallback;
+  const content = copy.legal.terms;
+
+  return (
+    <article className={styles.legal}>
+      <header className={styles.header}>
+        <h1 className={styles.title}>{content.title}</h1>
+        <p className={styles.lead}>{content.lead}</p>
+      </header>
+
+      <div className={styles.sections}>
+        {content.sections.map((section) => (
+          <section key={section.heading} className={styles.section}>
+            <h2 className={styles.sectionTitle}>{section.heading}</h2>
+            <div className={styles.prose}>
+              {section.paragraphs.map((paragraph) => (
+                <p key={paragraph}>
+                  <LegalText text={paragraph} email={supportEmail} />
+                </p>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <p className={styles.disclaimer}>{content.disclaimer}</p>
+    </article>
+  );
+}

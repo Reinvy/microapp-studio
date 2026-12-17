@@ -1,0 +1,121 @@
+.shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-32) var(--grid-gutter);
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.panel {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.wordmark {
+  align-self: flex-start;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: var(--text-24);
+  line-height: var(--leading-32);
+  letter-spacing: var(--tracking-display);
+  color: var(--color-fg);
+  text-decoration: none;
+}
+
+.code {
+  margin: var(--space-16) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-14);
+  line-height: var(--leading-20);
+  letter-spacing: var(--tracking-label);
+  color: var(--color-primary);
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-48);
+  font-weight: 400;
+  line-height: var(--leading-56);
+  letter-spacing: var(--tracking-display);
+  color: var(--color-fg);
+}
+
+.body {
+  margin: 0;
+  max-width: 56ch;
+  font-size: var(--text-18);
+  line-height: var(--leading-28);
+  color: var(--color-fg);
+}
+
+.reference {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  line-height: var(--leading-16);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.reference code {
+  font-family: var(--font-mono);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+}
+
+.retryButton,
+.homeLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-20);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: var(--text-16);
+  font-weight: 500;
+  line-height: var(--leading-20);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.retryButton:hover,
+.homeLink:hover {
+  background: var(--color-raised);
+}
+
+.retryButton:focus-visible,
+.homeLink:focus-visible,
+.wordmark:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .title {
+    font-size: var(--text-32);
+    line-height: var(--leading-40);
+  }
+
+  .body {
+    font-size: var(--text-16);
+    line-height: var(--leading-24);
+  }
+}

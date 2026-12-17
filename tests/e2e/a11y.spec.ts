@@ -2,7 +2,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { loginWithMagicLink, uniqueEmail } from './helpers';
 
-const ROUTES = ['/templates', '/templates/intake-klien', '/login'];
+const ROUTES = [
+  '/',
+  '/templates',
+  '/templates/intake-klien',
+  '/login',
+  '/privacy',
+  '/terms',
+];
 const STUDIO_ROUTES = ['/studio', '/studio/new', '/settings'];
 
 for (const viewport of [

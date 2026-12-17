@@ -163,3 +163,38 @@ Tidak ada P0/P1 terbuka.
 - E2E: 34 test Chromium lulus — tambah/edit/hapus rekaman, validasi per bidang, pencarian case-insensitive + hapus pencarian, Sheet detail, kartu mobile 390, paginasi 50 (55 rekaman), unduhan CSV + header/filename/BOM/CRLF/formula, serta axe halaman data 1440/390.
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
 - Route ekspor memerlukan sesi + kepemilikan; data terisolasi per pemilik.
+
+## Stage 7 — Landing publik, halaman legal, SEO, dan error
+
+- **Tanggal:** 2026-12-17
+- **Route:** `/`, `/privacy`, `/terms`, `/templates`, `/templates/[slug]`, `not-found`, `error`, dan `global-error`
+- **Viewport:** 1440×900 dan 390×844
+- **Playbook:** `new-work` untuk landing/legal, `critique` (dua asesmen: landing dan template), serta `audit` untuk landing dan halaman template
+- **Screenshot diperiksa:** `.impeccable/review/stage7-landing-1440.png`, `stage7-landing-390.png`, `stage7-templates-1440.png`, `stage7-templates-390.png`, `stage7-template-detail-1440.png`, `stage7-template-detail-390.png`, `stage7-privacy-1440.png`, `stage7-privacy-390.png`, `stage7-terms-1440.png`, `stage7-notfound-1440.png`, `stage7-notfound-390.png`
+- **Critique score:** landing 35/40 (Excellent) — hero 5/7 dengan H1 “Aplikasi kecil. Dikerjakan serius.”, plate hidup tiga template, urutan lima section editorial, indeks template berbentuk daftar/bukan grid kartu ikon, dan penutup CTA jelas; template 33/40 (Good) — galeri dan detail mempertahankan grid editorial, metadata mono, demo hidup per template, dan CTA tunggal yang konsisten dengan landing.
+- **Audit score:** landing 19/20 (Excellent), template 18/20 (Excellent) — axe 0 critical/serious untuk `/`, `/templates`, `/templates/[slug]`, `/privacy`, `/terms` di 1440/390; navigasi keyboard dan tab plate berfungsi; tidak ada overflow horizontal; tidak ada tautan mati internal; tidak ada gambar/script pihak ketiga atau klaim fiktif.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `http://localhost:3210/` dan `http://localhost:3210/privacy` terhadap `next start` produksi lokal → `[]` (exit 0). Port 3000 tetap dipegang proses proyek lain; server lokal dijalankan di 3210.
+- **PRD conflict:** tidak ada. Landing dan halaman legal selalu tema Lacquer, SSR, memuat `SUPPORT_EMAIL`, dan menyatakan keterbatasan faktual. `/a/**` noindex via header + meta; `robots.txt` melarang `/studio`, `/api`, `/a`; sitemap tepat memuat 10 URL indexable.
+- **Lighthouse mobile (PRD §12):** `/` performance 100 / accessibility 100 (LCP 0,9 s, CLS 0, TBT 50 ms); `/templates` 100 / 100 (LCP 0,9 s, CLS 0, TBT 50 ms); `/templates/intake-klien` 100 / 100 (LCP 0,9 s, CLS 0, TBT 60 ms). Laporan di `/tmp/microapp-lighthouse-home.json`, `/tmp/microapp-lighthouse-templates.json`, `/tmp/microapp-lighthouse-template-detail.json`.
+- **Budget JS:** lihat `docs/quality/ACCEPTANCE.md` — JS rute gzip landing 6,6 KB (≤160), aplikasi publik 9,1 KB (≤110), editor 57,3 KB (≤220); baseline runtime bersama Next 16/React 19 dicatat terpisah.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan / keputusan |
+|---|---|---|---|
+| S7-01 | P2 | Aturan mobile untuk CTA hero dan penutup menargetkan kelas modul `.link` yang tidak ada pada anchor, sehingga CTA tidak melebar penuh di 390 px. | Selektor diubah menjadi `.heroActions a, .closingActions a { width: 100% }` di `landing.module.css`; screenshot 390 dan e2e overflow diperiksa ulang. |
+| S7-02 | P2 | `robots.txt` dan `sitemap.xml` ter-generate statis saat build dengan `APP_URL` build-time, sehingga URL sitemap bisa tidak sesuai origin runtime. | Keduanya diberi `export const dynamic = 'force-dynamic'` sehingga membaca `APP_URL` saat request; e2e memverifikasi origin 3210 dan tepat 10 URL. |
+| S7-03 | P3 | Galeri `/templates` menampilkan enam demo hidup sekaligus sehingga halaman panjang. | Dipertahankan karena PRD mewajibkan demo hidup pada galeri; separator editorial dan ritme antarentri dipertahankan, detail memiliki CTA tunggal. |
+| S7-04 | P3 | Input tanggal native menampilkan placeholder locale browser (`mm/dd/yyyy`). | Dipertahankan; data dan validasi server tetap ISO `YYYY-MM-DD` dengan pesan Indonesia. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration: 21 file, 159 test lulus (tidak berubah dari Stage 6).
+- E2E: 53 test Chromium lulus — termasuk `tests/e2e/landing.spec.ts` (SSR hero/CTA, urutan section, tab plate + submit demo tanpa POST, mobile 390, tautan mati), `tests/e2e/seo.spec.ts` (metadata unik, canonical absolut, OG tanpa gambar eksternal, robots, sitemap 10 URL, legal `SUPPORT_EMAIL`, noindex `/a/**`), `tests/e2e/errors.spec.ts` (404 Indonesia untuk route asing/legacy/template asing, error boundary ID + pemulihan), dan axe seluruh route publik di 1440/390.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
+- Tidak ada tautan mati internal dari `/`, `/templates`, `/templates/intake-klien`, `/privacy`, `/terms`.

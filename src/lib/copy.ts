@@ -82,6 +82,181 @@ export const copy = {
       'Masuk atau buat akun terlebih dahulu, lalu editor akan terbuka dengan template ini sudah terpasang.',
     metaTitlePattern: '{name} — Template MicroApp Studio',
   },
+  landing: {
+    metaTitle: 'MicroApp Studio — Aplikasi kecil. Dikerjakan serius.',
+    metaDescription:
+      'Micro-app pengumpul data dan direktori dari blok terkurasi. Susun tanpa kode, terbitkan di satu URL, dan kelola kiriman serta ekspor CSV.',
+    heroTitle: 'Aplikasi kecil. Dikerjakan serius.',
+    heroSubtitle:
+      'Micro-app terkurasi untuk mengumpulkan data dan direktori, diterbitkan ke satu URL tanpa kode. Pilih bentuk, susun isi, lalu terbitkan saat siap.',
+    heroPrimary: 'Mulai membuat',
+    heroSecondary: 'Lihat template',
+    plateLabel: 'Contoh aplikasi hidup',
+    plateTabsLabel: 'Contoh template hidup',
+    plateNote: 'Demo berjalan lokal di browser ini; tidak ada data yang dikirim atau disimpan.',
+    problemTitle: 'Kanvas kosong bukan kebebasan. Ia pekerjaan rumah.',
+    problemLeft:
+      'Kanvas kosong memindahkan setiap keputusan desain, aksesibilitas, dan konsistensi kepada Anda. Setiap halaman menjadi proyek baru sebelum isinya sempat ditulis.',
+    problemRight:
+      'MicroApp Studio membatasi pilihan pada tujuh blok terkurasi, tiga tema aplikasi, dan Inspector yang hanya mengubah isi. Batas itu membuat hasil tetap rapi dan bisa dipelihara.',
+    processTitle: 'Dari bentuk ke terbit dalam tiga bab',
+    processIntro:
+      'Alur kerjanya sengaja pendek. Setiap bab memakai komponen yang sama dengan yang Anda temui di Studio.',
+    steps: [
+      {
+        number: '01',
+        title: 'Pilih bentuk',
+        body: 'Mulai dari salah satu dari enam template terkurasi atau halaman kosong. Dokumen template disalin ke draft Anda dan tetap bisa disunting.',
+        evidenceLabel: 'Template siap pakai',
+      },
+      {
+        number: '02',
+        title: 'Susun isi',
+        body: 'Tambahkan halaman, blok, dan koleksi lewat panel terstruktur. Inspector hanya menampilkan bidang yang ada di skema; tidak ada CSS, kanvas bebas, atau skrip.',
+        evidenceLabel: 'Inspector schema-only',
+      },
+      {
+        number: '03',
+        title: 'Terbitkan',
+        body: 'Validasi referensi, simpan versi immutable, dan bagikan satu URL publik. Kiriman formulir masuk ke rekaman yang dapat dicari dan diekspor sebagai CSV.',
+        evidenceLabel: 'Versi dan URL publik',
+      },
+    ],
+    processHeadingSample: 'Judul bagian',
+    processSavedSample: 'Tersimpan',
+    templateIndexTitle: 'Indeks bentuk',
+    templateIndexIntro:
+      'Enam titik awal yang sudah terkurasi. Buka detail untuk mencoba demo hidupnya sebelum menyalin ke draft.',
+    templateIndexAll: 'Lihat semua template',
+    calmTitle: 'Rapi di luar, tenang di dalam',
+    calmIntro:
+      'Klaim di bawah ini adalah perilaku produk yang dapat Anda periksa sendiri, bukan angka pemasaran.',
+    calmPoints: [
+      {
+        title: 'Tema terkurasi',
+        body: 'Tiga tema aplikasi—Lacquer, Paper, dan Moss—dengan token warna dan tipografi yang sama di pratinjau maupun halaman publik.',
+      },
+      {
+        title: 'Aksesibel sejak awal',
+        body: 'Kontras WCAG AA, navigasi keyboard, fokus terlihat, target sentuh 44 px, dan dukungan prefers-reduced-motion.',
+      },
+      {
+        title: 'Data milik Anda',
+        body: 'Rekaman dapat dicari, disunting, dihapus, dan diekspor sebagai CSV aman formula tanpa mengunci data di dalam kanvas.',
+      },
+      {
+        title: 'Tanpa pelacak',
+        body: 'Tanpa analytics, iklan, script pihak ketiga, atau cookie non-esensial. Sesi hanya memakai cookie HttpOnly yang diperlukan untuk masuk.',
+      },
+    ],
+    closingTitle: 'Mulai dari bentuk yang sudah terkurasi.',
+    closingBody:
+      'Buat draft pertama dari template atau halaman kosong. Anda dapat mencoba editor dan pratinjau sebelum menerbitkan apa pun.',
+    closingPrimary: 'Mulai membuat',
+    closingSecondary: 'Jelajahi template',
+  },
+  legal: {
+    supportEmailFallback: 'support@example.test',
+    privacy: {
+      metaTitle: 'Kebijakan Privasi — MicroApp Studio',
+      metaDescription:
+        'Kebijakan privasi faktual MicroApp Studio: data akun, isi formulir, rate limit HMAC, tanpa pelacak, dan kontak dukungan.',
+      title: 'Kebijakan Privasi',
+      lead: 'Dokumen ini merangkum data apa yang diproses MicroApp Studio dan bagaimana data tersebut dipakai.',
+      sections: [
+        {
+          heading: 'Data yang dikumpulkan',
+          paragraphs: [
+            'Untuk akun, kami menyimpan alamat email, nama opsional, preferensi tema Studio, sesi masuk, dan catatan penggunaan tautan magic link sekali pakai.',
+            'Untuk aplikasi yang Anda susun, kami menyimpan dokumen draft, versi terbit, koleksi, dan rekaman yang dikirim melalui formulir publik. Pengunjung aplikasi publik tidak perlu membuat akun.',
+          ],
+        },
+        {
+          heading: 'Cara data dipakai',
+          paragraphs: [
+            'Data dipakai untuk menjalankan layanan: mengirim tautan masuk, menyimpan dan menampilkan aplikasi Anda, menerima kiriman formulir, serta menyediakan pencarian dan ekspor CSV kepada pemilik aplikasi.',
+            'Kami tidak menjual data, tidak menampilkan iklan, dan tidak memuat analytics atau script pihak ketiga.',
+          ],
+        },
+        {
+          heading: 'Rate limit dan keamanan',
+          paragraphs: [
+            'Perlindungan penyalahgunaan memakai fixed-window rate limit di database. Email dan alamat IP untuk rate limit diubah menjadi HMAC-SHA256 dengan secret server; nilai mentahnya tidak disimpan di tabel rate limit.',
+            'Sesi menggunakan cookie HttpOnly; di production cookie juga Secure dan SameSite=Lax. Tautan magic link berlaku 15 menit dan hanya dapat dipakai sekali.',
+          ],
+        },
+        {
+          heading: 'Penyimpanan dan penghapusan',
+          paragraphs: [
+            'Data disimpan di PostgreSQL. Anda dapat menghapus aplikasi kapan saja dari pengaturan aplikasi, atau menghapus akun dari halaman Pengaturan dengan mengetik email konfirmasi.',
+            'Penghapusan aplikasi atau akun bersifat permanen dan menghapus draft, versi, rekaman, serta sesi terkait. Ekspor CSV yang Anda perlukan sebelum menghapus.',
+          ],
+        },
+        {
+          heading: 'Pertanyaan dan kontak',
+          paragraphs: [
+            'Pertanyaan tentang data atau permintaan terkait privasi dapat dikirim ke {email}. Kami akan menanggapi melalui alamat tersebut.',
+          ],
+        },
+      ],
+      disclaimer:
+        'Halaman ini menjelaskan cara produk bekerja dan bukan nasihat hukum.',
+      contactLabel: 'Email dukungan',
+    },
+    terms: {
+      metaTitle: 'Ketentuan Penggunaan — MicroApp Studio',
+      metaDescription:
+        'Ketentuan penggunaan faktual MicroApp Studio: akun, konten, publikasi, penggunaan yang wajar, dan kontak dukungan.',
+      title: 'Ketentuan Penggunaan',
+      lead: 'Ketentuan ini menjelaskan aturan praktis pemakaian MicroApp Studio.',
+      sections: [
+        {
+          heading: 'Layanan',
+          paragraphs: [
+            'MicroApp Studio menyediakan editor berbasis browser untuk menyusun micro-app dari blok terkurasi, menerbitkannya pada satu URL publik, menerima kiriman formulir, dan mengekspor rekaman.',
+            'Layanan disediakan sebagaimana adanya. Fitur yang tersedia dibatasi oleh skema dokumen, tema, dan kuota yang tercantum di produk.',
+          ],
+        },
+        {
+          heading: 'Akun dan akses',
+          paragraphs: [
+            'Masuk memakai tautan magic link yang dikirim ke email Anda. Anda bertanggung jawab menjaga akses ke email tersebut dan segera memberi tahu kami bila menemukan akses yang tidak sah.',
+            'Satu akun dapat memiliki hingga 50 aplikasi. Kuota penyimpanan rekaman dibatasi 5.000 per aplikasi dan 20.000 per akun.',
+          ],
+        },
+        {
+          heading: 'Konten dan kepemilikan',
+          paragraphs: [
+            'Anda mempertahankan kepemilikan atas dokumen, teks, dan rekaman yang Anda unggah atau kumpulkan. Kami memprosesnya hanya untuk menjalankan layanan bagi Anda.',
+            'Anda bertanggung jawab memastikan bahwa konten dan pengumpulan data melalui formulir publik mematuhi hukum yang berlaku serta tidak memuat data sensitif tanpa dasar yang sah.',
+          ],
+        },
+        {
+          heading: 'Penggunaan yang wajar',
+          paragraphs: [
+            'Dilarang memakai layanan untuk spam, penipuan, malware, pelanggaran hak pihak lain, atau upaya mengakses data akun lain. Formulir publik dilindungi honeypot, rate limit, dan kuota kiriman.',
+            'Kami dapat membatasi atau menangguhkan akses yang mengancam keamanan atau ketersediaan layanan.',
+          ],
+        },
+        {
+          heading: 'Publikasi dan penghentian',
+          paragraphs: [
+            'Menerbitkan aplikasi membuat snapshot versi yang dapat diakses publik pada URL slug. Anda dapat membatalkan publikasi, memulihkan versi ke draft, atau menghapus aplikasi kapan saja.',
+            'Penghapusan aplikasi atau akun bersifat permanen. Ekspor CSV yang Anda perlukan sebelum melanjutkan.',
+          ],
+        },
+        {
+          heading: 'Kontak',
+          paragraphs: [
+            'Pertanyaan tentang ketentuan ini dapat dikirim ke {email}.',
+          ],
+        },
+      ],
+      disclaimer:
+        'Halaman ini menjelaskan aturan produk dan bukan nasihat hukum.',
+      contactLabel: 'Email dukungan',
+    },
+  },
   renderer: {
     calloutLabels: {
       note: 'Catatan',
@@ -536,6 +711,21 @@ export const copy = {
     text: 'Gunakan tautan berikut untuk masuk ke MicroApp Studio. Tautan berlaku 15 menit dan hanya dapat dipakai sekali:\n{url}',
   },
   errors: {
+    boundary: {
+      title: 'Terjadi kesalahan',
+      body: 'Halaman ini mengalami kendala saat diproses. Coba lagi atau kembali ke beranda.',
+      reference: 'ID error: {id}',
+      noReference: 'ID error belum tersedia.',
+      retry: 'Coba lagi',
+      home: 'Kembali ke beranda',
+    },
+    notFound: {
+      code: '404',
+      title: 'Halaman tidak ditemukan',
+      body: 'Alamat yang Anda buka tidak tersedia atau sudah dipindahkan. Periksa kembali tautan Anda.',
+      home: 'Kembali ke beranda',
+      templates: 'Lihat template',
+    },
     action: {
       VALIDATION: 'Periksa kembali isian Anda.',
       UNAUTHENTICATED: 'Sesi Anda telah berakhir. Silakan masuk kembali.',
