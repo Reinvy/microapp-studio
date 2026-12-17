@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   serverExternalPackages: ['pino', 'postgres'],
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
 };
 
 export default nextConfig;

@@ -1,0 +1,211 @@
+/* Font fallback metrics keep layout stable while self-hosted fonts swap in. */
+@font-face {
+  font-family: 'Gloock Fallback';
+  src: local('Georgia'), local('Times New Roman');
+  font-display: swap;
+  size-adjust: 101%;
+  ascent-override: 88%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial'), local('Helvetica Neue'), local('Liberation Sans');
+  font-display: swap;
+  size-adjust: 100%;
+  ascent-override: 94%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Mono Fallback';
+  src: local('Courier New'), local('Liberation Mono');
+  font-display: swap;
+  size-adjust: 96%;
+  ascent-override: 80%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+}
+
+:root {
+  /* Typography families: self-hosted Gloock, Geist, and Geist Mono only. */
+  --font-display: 'Gloock', 'Gloock Fallback', Georgia, serif;
+  --font-sans: 'Geist', 'Geist Fallback', Arial, sans-serif;
+  --font-mono: 'Geist Mono', 'Geist Mono Fallback', 'Courier New', monospace;
+
+  /* Type scale */
+  --text-12: 12px;
+  --text-14: 14px;
+  --text-16: 16px;
+  --text-18: 18px;
+  --text-24: 24px;
+  --text-32: 32px;
+  --text-48: 48px;
+  --text-72: 72px;
+  --text-96: 96px;
+
+  --leading-16: 16px;
+  --leading-20: 20px;
+  --leading-24: 24px;
+  --leading-28: 28px;
+  --leading-32: 32px;
+  --leading-40: 40px;
+  --leading-56: 56px;
+  --leading-72: 72px;
+  --leading-100: 100px;
+
+  --tracking-display: -0.02em;
+  --tracking-body: 0;
+  --tracking-label: 0.04em;
+
+  /* Spacing */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-80: 80px;
+  --space-120: 120px;
+
+  /* Shape */
+  --radius-0: 0px;
+  --radius-2: 2px;
+  --radius-4: 4px;
+  --radius-8: 8px;
+  --border-width: 1px;
+  --shadow-overlay: 0 24px 64px rgb(10 6 5 / 0.32);
+
+  /* Motion */
+  --duration-micro: 120ms;
+  --duration-control: 200ms;
+  --duration-panel: 280ms;
+  --duration-plate: 220ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Focus and layout */
+  --focus-width: 3px;
+  --focus-offset: 2px;
+  --grid-max: 1320px;
+  --grid-gutter: 24px;
+  --studio-max: 1440px;
+  --sidebar-width: 232px;
+  --editor-left-width: 240px;
+  --editor-right-width: 320px;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --grid-gutter: 16px;
+  }
+}
+
+/* Lacquer — public surfaces and dark Studio default */
+[data-theme='lacquer'] {
+  color-scheme: dark;
+  --color-bg: #16110f;
+  --color-surface: #201815;
+  --color-raised: #2a1f1b;
+  --color-field: #35141a;
+  --color-fg: #f3ebdf;
+  --color-muted: #b8a999;
+  --color-border: #3e302b;
+  --color-border-strong: #786257;
+  --color-primary: #d0a86c;
+  --color-on-primary: #1c130d;
+  --color-brass: var(--color-primary);
+  --color-focus: #e7c58f;
+  --color-success: #86d3ac;
+  --color-warning: #e8b668;
+  --color-error: #f1959b;
+  --color-info: #93c9df;
+}
+
+/* Paper — light Studio preference and light system mode */
+[data-theme='paper'],
+[data-theme='system'] {
+  color-scheme: light;
+  --color-bg: #ece7dd;
+  --color-surface: #f8f4ec;
+  --color-raised: #fffdf8;
+  --color-field: var(--color-raised);
+  --color-fg: #1b1613;
+  --color-muted: #6a5f55;
+  --color-border: #d6ccbe;
+  --color-border-strong: #8f8071;
+  --color-primary: #6b1e29;
+  --color-on-primary: #fff9f0;
+  --color-brass: #9c7435;
+  --color-focus: #6b1e29;
+  --color-success: #246046;
+  --color-warning: #7a4b00;
+  --color-error: #a1262f;
+  --color-info: #2f5568;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] {
+    color-scheme: dark;
+    --color-bg: #16110f;
+    --color-surface: #201815;
+    --color-raised: #2a1f1b;
+    --color-field: #35141a;
+    --color-fg: #f3ebdf;
+    --color-muted: #b8a999;
+    --color-border: #3e302b;
+    --color-border-strong: #786257;
+    --color-primary: #d0a86c;
+    --color-on-primary: #1c130d;
+    --color-brass: var(--color-primary);
+    --color-focus: #e7c58f;
+    --color-success: #86d3ac;
+    --color-warning: #e8b668;
+    --color-error: #f1959b;
+    --color-info: #93c9df;
+  }
+}
+
+/* Moss — public application theme */
+[data-theme='moss'] {
+  color-scheme: dark;
+  --color-bg: #122019;
+  --color-surface: #1a2b22;
+  --color-raised: #22372b;
+  --color-field: var(--color-raised);
+  --color-fg: #f2ebdd;
+  --color-muted: #b6beaf;
+  --color-border: #33483b;
+  --color-border-strong: #728879;
+  --color-primary: #d8b56c;
+  --color-on-primary: #1a140c;
+  --color-brass: var(--color-primary);
+  --color-focus: #e8cc96;
+  --color-success: #8cd0ae;
+  --color-warning: #e5b86b;
+  --color-error: #f09ca1;
+  --color-info: #93c7d8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-micro: 0s;
+    --duration-control: 0s;
+    --duration-panel: 0s;
+    --duration-plate: 0s;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

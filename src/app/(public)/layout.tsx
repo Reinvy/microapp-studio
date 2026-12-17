@@ -1,0 +1,20 @@
+import type { ReactNode } from 'react';
+import { PublicFooter } from '@/components/public/PublicFooter';
+import { PublicHeader } from '@/components/public/PublicHeader';
+import { copy } from '@/lib/copy';
+import styles from './layout.module.css';
+
+export default function PublicLayout({ children }: { children: ReactNode }) {
+  return (
+    <div data-theme="lacquer" className={styles.shell}>
+      <a href="#main-content" className={styles.skipLink}>
+        {copy.brand.skipToContent}
+      </a>
+      <PublicHeader />
+      <main id="main-content" className={styles.main}>
+        {children}
+      </main>
+      <PublicFooter />
+    </div>
+  );
+}

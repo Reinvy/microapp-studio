@@ -46,6 +46,7 @@ const config = [
       'blob-report/**',
       'drizzle/**',
       '.impeccable/**',
+      '.opencode/**',
       '.tmp/**',
       'next-env.d.ts',
     ],

@@ -1,0 +1,101 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-16);
+  line-height: var(--leading-24);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+}
+
+[data-theme] {
+  color: var(--color-fg);
+  background-color: var(--color-bg);
+  caret-color: var(--color-primary);
+  accent-color: var(--color-primary);
+  scrollbar-color: var(--color-border-strong) var(--color-bg);
+}
+
+[data-theme] ::selection {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+[data-theme] a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+[data-theme] :focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+[data-theme] time,
+[data-theme] code {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme] h1,
+[data-theme] h2,
+[data-theme] h3,
+[data-theme] p,
+[data-theme] ul,
+[data-theme] ol,
+[data-theme] dl,
+[data-theme] figure {
+  margin: 0;
+}
+
+[data-theme] h1,
+[data-theme] h2,
+[data-theme] h3 {
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+[data-theme] p {
+  text-wrap: pretty;
+}
