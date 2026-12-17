@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { loginWithMagicLink, uniqueEmail } from './helpers';
 
-const ROUTES = ['/templates', '/templates/intake-klien'];
+const ROUTES = ['/templates', '/templates/intake-klien', '/login'];
+const STUDIO_ROUTES = ['/studio', '/studio/new', '/settings'];
 
 for (const viewport of [
   { width: 1440, height: 900 },
@@ -23,5 +25,38 @@ for (const viewport of [
         expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
       });
     }
+
+    test('authenticated Studio routes have zero critical or serious axe violations', async ({
+      page,
+    }) => {
+      await loginWithMagicLink(page, uniqueEmail('axe'));
+      for (const route of STUDIO_ROUTES) {
+        await page.goto(route);
+        await page.evaluate(() => document.fonts.ready);
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+          .analyze();
+        const severe = results.violations.filter(
+          (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+        );
+        expect(severe, `${route}: ${JSON.stringify(severe, null, 2)}`).toEqual([]);
+      }
+    });
+    test('create editor initial page has zero critical or serious axe violations', async ({
+      page,
+    }) => {
+      await loginWithMagicLink(page, uniqueEmail('axe-editor'));
+      await page.goto('/studio/new');
+      await page.getByRole('button', { name: 'Mulai kosong' }).click();
+      await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+      await page.evaluate(() => document.fonts.ready);
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      const severe = results.violations.filter(
+        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+      );
+      expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+    });
   });
 }

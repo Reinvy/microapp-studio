@@ -2,15 +2,19 @@ import type { ReactNode } from 'react';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { PublicHeader } from '@/components/public/PublicHeader';
 import { copy } from '@/lib/copy';
+import { getCurrentUser } from '@/modules/accounts/server/session';
 import styles from './layout.module.css';
 
-export default function PublicLayout({ children }: { children: ReactNode }) {
+export const dynamic = 'force-dynamic';
+
+export default async function PublicLayout({ children }: { children: ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <div data-theme="lacquer" className={styles.shell}>
       <a href="#main-content" className={styles.skipLink}>
         {copy.brand.skipToContent}
       </a>
-      <PublicHeader />
+      <PublicHeader authenticated={Boolean(user)} />
       <main id="main-content" className={styles.main}>
         {children}
       </main>

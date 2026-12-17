@@ -35,3 +35,35 @@ Tidak ada P0/P1 terbuka.
 - `npm run test:e2e` — 8 test Chromium lulus (template desktop/mobile, CTA `next`, demo lokal tanpa request tulis/origin eksternal, 404 slug asing, axe 1440/390).
 - `npm run typecheck`, `npm run lint`, `npm run build` — lulus.
 - Rute publik selalu Lacquer; demo publik berjalan lokal tanpa menulis database.
+
+## Stage 3 — Akun magic link dan manajemen aplikasi Studio
+
+- **Tanggal:** 2026-12-17
+- **Route:** `/login`, `/studio`, `/studio/new`, `/studio/[appId]` (editor awal), `/studio/[appId]/settings`, `/settings`
+- **Viewport:** 1440×900 dan 390×844
+- **Playbook:** `critique` dan `audit` untuk permukaan Operate baru
+- **Screenshot diperiksa:** `.impeccable/review/stage3-login-1440.png`, `stage3-login-390.png`, `stage3-studio-1440.png`, `stage3-studio-390.png`, `stage3-studio-new-1440.png`, `stage3-studio-new-390.png`, `stage3-settings-1440.png`, `stage3-settings-390.png`, `stage3-editor-1440.png`, `stage3-editor-390.png`
+- **Critique score:** 32/40 (Good) — hierarki editorial dan struktur Studio konsisten dengan Atelier Editorial; form dan pengaturan mudah dipindai; presentasi kartu template masih fungsional-editorial dan dapat disederhanakan pada polish berikutnya.
+- **Audit score:** 18/20 (Excellent) — axe 0 critical/serious pada `/login`, `/studio`, `/studio/new`, `/settings`, dan editor awal di 1440/390; kontras AA; target ≥44px; tidak ada overflow horizontal; fokus terlihat.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `http://localhost:3210/login` (viewport default dan 390×844) → `[]` (exit 0). Catatan lingkungan: port 3000 tetap dipegang proses `next-server` proyek lain; server produksi lokal dijalankan di 3210. Rute Studio terautentikasi diverifikasi dengan axe/e2e dan screenshot; detector URL tidak memiliki opsi autentikasi, detector source mencakup seluruh kode route tersebut.
+- **PRD conflict:** tidak ada. Tema Studio `system`/`paper`/`lacquer` mengikuti PRD §4 dan preferensi disimpan di database melalui field Better Auth `studioTheme` serta cookie `studio-theme`.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan |
+|---|---|---|---|
+| S3-01 | P2 | Pada 390px, judul halaman H1 dan heading blok H2 di preview `AppRenderer` sama-sama 32px sehingga hierarki visual melemah. | Skala mobile H2 diturunkan ke 24/32 dan H3 ke 18/28; screenshot editor 390 diperbarui dan diperiksa ulang. |
+| S3-02 | P2 | Label field wajib di form login/studio sempat berpotensi menyertakan teks tersembunyi ke accessible name. | Indikator wajib memakai atribut native `required`; accessible name tetap bersih dan axe lulus. |
+| S3-03 | P3 | Tombol aksi utama pada layar kosong `/studio` bersaing dengan CTA header. | Empty state memakai satu aksi utama yang jelas dan header tetap ringkas; hierarki tetap satu aksi utama per layar. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration: 13 file, 107 test lulus (env, dokumen, template, renderer, primitif, token, safe-next, email transport, auth magic link, rate limit PostgreSQL, aplikasi/draft/kuota, ownership, akun).
+- E2E: 17 test Chromium lulus (auth gate dan redirect `next`, login magic link via `file` outbox, atribut cookie sesi, sign out, tautan bekas menampilkan pesan invalid, buat dari template dan kosong, reload draft, rename/tema/hapus aplikasi, profil/tema/System color scheme/hapus akun, axe 1440/390).
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
+- Katalog/template publik tetap Lacquer; Studio dan editor awal mengikuti tema Studio; preview tidak menulis DB.

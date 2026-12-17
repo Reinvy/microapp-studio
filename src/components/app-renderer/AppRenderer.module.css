@@ -265,6 +265,16 @@
     line-height: var(--leading-24);
   }
 
+  .heading2 {
+    font-size: var(--text-24);
+    line-height: var(--leading-32);
+  }
+
+  .heading3 {
+    font-size: var(--text-18);
+    line-height: var(--leading-28);
+  }
+
   .recordsTable {
     display: none;
   }

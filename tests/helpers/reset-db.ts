@@ -6,3 +6,15 @@ const TRUNCATE_SQL =
 export async function resetDatabase(): Promise<void> {
   await sql.unsafe(TRUNCATE_SQL);
 }
+
+export async function insertTestUser(
+  id: string,
+  email: string,
+  name = '',
+  studioTheme = 'system',
+): Promise<void> {
+  await sql`
+    INSERT INTO "user" (id, name, email, email_verified, studio_theme)
+    VALUES (${id}, ${name}, ${email}, true, ${studioTheme})
+  `;
+}
