@@ -102,14 +102,14 @@ export type EditorAction =
   | { type: 'save-retry'; attempt: number }
   | { type: 'save-final-error' }
   | { type: 'save-manual-retry' }
-  | {
-      type: 'load-document';
+  | { type: 'load-document';
       document: AppDocumentV1;
       name: string;
       serverRevision: number;
       slug: string | null;
       status: 'draft' | 'published';
-    };
+    }
+  | { type: 'publish-succeeded'; slug: string };
 
 function statusForDocument(state: EditorState, document: AppDocumentV1): EditorSaveStatus {
   if (state.conflict) return 'conflict';
@@ -232,6 +232,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
     case 'save-manual-retry': {
       return { ...state, saveStatus: 'saving', retryAttempt: 0, conflict: false };
+    }
+
+    case 'publish-succeeded': {
+      return { ...state, slug: action.slug, status: 'published' };
     }
 
     case 'load-document': {

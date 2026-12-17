@@ -12,6 +12,14 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: false,
   },
+  async headers() {
+    return [
+      {
+        source: '/a/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

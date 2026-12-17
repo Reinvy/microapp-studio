@@ -99,3 +99,35 @@ Tidak ada P0/P1 terbuka.
 - E2E: 28 test Chromium lulus — shell responsif 1440/768/390, edit nama inline, toggle perangkat 390/1280, halaman CRUD/reorder/path, tujuh tipe blok + Inspector schema-only + inline delete, Sheet koleksi CRUD/publicRead/referensi, debounce autosave, konflik + Muat versi terbaru, retry 1/2/4/8 detik + Coba lagi, pratinjau lokal tanpa `app_records`, review validasi + fokus error pertama + flush sebelum review, shortcut undo/redo/Ctrl+S, reduced motion, axe editor 1440/768/390.
 - `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
 - Preview mode tidak menulis jaringan/DB; screenshot dan detector source bersih.
+
+## Stage 5 — Publikasi berversi, runtime publik, dan kiriman
+
+- **Tanggal:** 2026-12-17
+- **Route:** `/a/intake-klien-demo`, `/a/intake-klien-demo/langkah-berikutnya`, `/studio/[appId]/versions`, dan Sheet review publish sukses di `/studio/[appId]`
+- **Viewport:** 1440×900 dan 390×844 (public runtime serta halaman versi)
+- **Playbook:** `critique` dan `audit` untuk halaman publik `/a/**` dan versi aplikasi
+- **Screenshot diperiksa:** `.impeccable/review/stage5-public-1440.png`, `stage5-public-390.png`, `stage5-versions-1440.png`, `stage5-versions-390.png`, `stage5-publish-result-1440.png`
+- **Critique score:** 32/40 (Good) — runtime publik mengikuti tema dokumen terbit (Paper pada template Intake Klien), tipografi editorial, form satu kolom, callout informatif, dan footer atribusi tenang; halaman versi memakai hierarki editorial Studio dengan aksi konfirmasi yang jelas. Review sukses menampilkan URL, Salin, Buka aplikasi, dan tautan Lihat versi tanpa bersaing dengan satu CTA utama.
+- **Audit score:** 18/20 (Excellent) — axe 0 critical/serious pada halaman publik utama, subhalaman, dan halaman versi di 1440/390; error field memiliki `aria-describedby` dan fokus pertama; tombol submit disabled saat pending; atribusi menaut ke `/`; tidak ada email pemilik di DOM publik; `X-Robots-Tag: noindex, nofollow` dan meta robots terkirim.
+- **Detector source:** `npx impeccable@latest detect --json src/app src/components` → `[]` (exit 0).
+- **Detector URL:** `npx impeccable@latest detect --json http://localhost:3210/a/intake-klien-demo` → `[]` (exit 0) terhadap `next start` produksi lokal dengan DB test; header `X-Robots-Tag: noindex, nofollow` dan status 200 diverifikasi. Port 3000 tetap dipegang proses proyek lain; halaman versi terautentikasi diverifikasi lewat axe Playwright, screenshot, detector source, dan curl/e2e.
+- **PRD conflict:** tidak ada. `/a/**` hanya merender `published_version_id` untuk status `published`; draft/unpublish/path asing 404; slug immutable setelah publish pertama; form publik memvalidasi ulang dari versi terbit dan mengikat rekaman ke `version_id` + koleksi blok form; tema publik mengikuti dokumen, bukan preferensi Studio.
+
+### Temuan P0/P1
+
+Tidak ada P0/P1 terbuka.
+
+### Temuan dan perbaikan
+
+| ID | Severity | Temuan | Perbaikan / keputusan |
+|---|---|---|---|
+| S5-01 | P3 | Input tanggal native menampilkan placeholder locale browser (`mm/dd/yyyy`) pada Chromium, sementara nilai tersimpan tetap ISO `YYYY-MM-DD`. | Dipertahankan sebagai kontrol tanggal native yang aksesibel; validasi server menolak format/ tanggal tidak valid dengan pesan Indonesia. |
+| S5-02 | P3 | Daftar versi dengan satu versi menyisakan ruang kosong besar di bawah daftar. | Dipertahankan sesuai ritme editorial Atelier; hierarki judul, badge “Terbit saat ini”, metadata mono, dan aksi konfirmasi tetap jelas di desktop/mobile. |
+| S5-03 | P3 | Baris aksi Sheet sukses publikasi mencampur dua tombol dan satu tautan teks. | Dipertahankan karena aksi berbeda (Salin, Buka aplikasi di tab baru, Lihat versi) memiliki affordance dan target 44 px yang jelas; tidak ada aksi utama ganda. |
+
+### Verifikasi pemeriksaan
+
+- Unit + integration: 19 file, 150 test lulus (termasuk `tests/unit/slug.test.ts`, `tests/unit/fields.test.ts`, `tests/integration/publish-versions.test.ts`, `tests/integration/records-quota.test.ts`, dan `tests/integration/rate-limit.test.ts`).
+- E2E: 32 test Chromium lulus — publish review dengan slug editable/read-only, peringatan `publicRead`, loading, hasil URL + Salin + Buka aplikasi, navigasi `/a/intake-klien-demo` dan subhalaman, validasi form + submit tanpa reload, honeypot/ikatan rekaman, versi/restore/unpublish 404, serta axe publik + versi 1440/390.
+- `npm run typecheck`, `npm run lint`, `npm run build`, `npm run db:migrate` — lulus.
+- Fixture e2e mempublikasikan aplikasi dengan slug `intake-klien-demo`; halaman publik tidak memuat data pemilik.

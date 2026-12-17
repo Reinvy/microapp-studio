@@ -81,6 +81,11 @@ export default async function AppSettingsPage({ params }: AppSettingsPageProps) 
         ) : (
           <p className={styles.mutedText}>{copy.appSettings.publicUrlEmpty}</p>
         )}
+        <p className={styles.mutedText}>
+          <Link href={`/studio/${app.id}/versions`} variant="inline">
+            {copy.appSettings.versionsLink}
+          </Link>
+        </p>
       </section>
 
       <section

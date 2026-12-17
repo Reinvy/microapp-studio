@@ -7,6 +7,8 @@ import { AppRenderer } from '@/components/app-renderer/AppRenderer.client';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Dialog } from '@/components/ui/Dialog.client';
+import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
 import { Link } from '@/components/ui/Link';
 import { Sheet } from '@/components/ui/Sheet.client';
 import { cx } from '@/components/ui/cx';
@@ -36,11 +38,13 @@ import {
   type EditorState,
 } from '@/modules/apps/editor-state';
 import * as ops from '@/modules/apps/editor-ops';
+import { slugify, validateSlug } from '@/modules/apps/slug';
 import { CollectionsPanel } from '@/components/studio/editor/CollectionsPanel.client';
 import { EditorInspector } from '@/components/studio/editor/EditorInspector.client';
 import { EditorStructure } from '@/components/studio/editor/EditorStructure.client';
 import { blockTypeLabel } from '@/components/studio/editor/EditorControls.client';
 import {
+  publishAppAction,
   reloadDraftAction,
   renameHeaderAction,
   saveDraftAction,
@@ -87,6 +91,7 @@ export function EditorClient(props: EditorClientProps) {
   const stateRef = useRef(state);
   const nameId = useId();
   const nameErrorId = `${nameId}-error`;
+  const slugId = useId();
 
   const serverRevisionRef = useRef(props.initialRevision);
   const savedSnapshotRef = useRef<AppDocumentV1>(props.initialDocument);
@@ -114,6 +119,17 @@ export function EditorClient(props: EditorClientProps) {
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [previewSubmissions, setPreviewSubmissions] = useState(0);
+  const [publishSlug, setPublishSlug] = useState('');
+  const [slugError, setSlugError] = useState<string | null>(null);
+  const [publishPending, setPublishPending] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishResult, setPublishResult] = useState<{
+    slug: string;
+    version: number;
+    publicPath: string;
+    url: string;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
   const firstIssueRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -310,6 +326,24 @@ export function EditorClient(props: EditorClientProps) {
         setPublishNotice(copy.editor.save.publishBlocked);
         return;
       }
+      const latest = stateRef.current;
+      const suggested = latest.slug ?? slugify(latest.name);
+      setPublishSlug(suggested);
+      setPublishResult(null);
+      setPublishError(null);
+      setCopied(false);
+      if (latest.slug === null) {
+        const validation = validateSlug(suggested);
+        setSlugError(
+          validation.ok
+            ? null
+            : validation.reason === 'reserved'
+              ? copy.publish.slugReserved
+              : copy.publish.slugInvalid,
+        );
+      } else {
+        setSlugError(null);
+      }
       setReviewOpen(true);
     } finally {
       setPreparingPublish(false);
@@ -461,6 +495,85 @@ export function EditorClient(props: EditorClientProps) {
       dispatch({ type: 'set-name', name: stateRef.current.savedName });
     } finally {
       nameBusyRef.current = false;
+    }
+  };
+
+  const handleSlugChange = (value: string) => {
+    setPublishSlug(value);
+    setPublishError(null);
+    const validation = validateSlug(value);
+    setSlugError(
+      validation.ok
+        ? null
+        : validation.reason === 'reserved'
+          ? copy.publish.slugReserved
+          : copy.publish.slugInvalid,
+    );
+  };
+
+  const handleCopyPublicUrl = async () => {
+    if (!publishResult) return;
+    try {
+      await navigator.clipboard.writeText(publishResult.url);
+      setCopied(true);
+    } catch {
+      // Clipboard can be unavailable in restricted browser contexts.
+    }
+  };
+
+  const handlePublishSubmit = async () => {
+    if (publishPending) return;
+    const readOnlySlug = stateRef.current.slug;
+    let slugToSend = publishSlug;
+    if (readOnlySlug !== null) {
+      slugToSend = readOnlySlug;
+    } else {
+      const validation = validateSlug(publishSlug);
+      if (!validation.ok) {
+        setSlugError(
+          validation.reason === 'reserved' ? copy.publish.slugReserved : copy.publish.slugInvalid,
+        );
+        return;
+      }
+    }
+    setPublishPending(true);
+    setPublishError(null);
+    try {
+      const formData = new FormData();
+      formData.set('appId', appId);
+      formData.set('slug', slugToSend);
+      const result = await publishAppAction(formData);
+      if (result.ok) {
+        dispatch({ type: 'publish-succeeded', slug: result.data.slug });
+        setPublishSlug(result.data.slug);
+        setSlugError(null);
+        setPublishError(null);
+        setCopied(false);
+        setPublishResult({
+          slug: result.data.slug,
+          version: result.data.version,
+          publicPath: result.data.publicPath,
+          url: `${window.location.origin}${result.data.publicPath}`,
+        });
+      } else if (result.code === 'UNAUTHENTICATED') {
+        redirectToLogin();
+      } else if (result.code === 'SLUG_TAKEN') {
+        setPublishError(null);
+        setSlugError(result.fieldErrors?.slug ?? copy.publish.slugTaken);
+      } else if (result.code === 'VALIDATION') {
+        if (result.fieldErrors?.slug) {
+          setPublishError(null);
+          setSlugError(result.fieldErrors.slug);
+        } else {
+          setPublishError(result.fieldErrors?.document ?? copy.publish.validationError);
+        }
+      } else {
+        setPublishError(actionErrorMessage(result.code));
+      }
+    } catch {
+      setPublishError(copy.publish.generalError);
+    } finally {
+      setPublishPending(false);
     }
   };
 
@@ -829,14 +942,52 @@ export function EditorClient(props: EditorClientProps) {
         title={copy.editor.review.title}
         side="right"
         footer={
-          <Button variant="secondary" onClick={() => setReviewOpen(false)}>
-            {copy.editor.review.close}
-          </Button>
+          reviewOpen ? (
+            publishResult ? (
+              <Button variant="secondary" onClick={() => setReviewOpen(false)}>
+                {copy.editor.review.close}
+              </Button>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={() => setReviewOpen(false)}>
+                  {copy.editor.review.close}
+                </Button>
+                {reviewValidation?.ok ? (
+                  <Button
+                    loading={publishPending}
+                    onClick={() => void handlePublishSubmit()}
+                  >
+                    {publishPending ? copy.publish.publishing : copy.publish.confirm}
+                  </Button>
+                ) : null}
+              </>
+            )
+          ) : null
         }
       >
         <div className={styles.review} hidden={!reviewOpen}>
           <p className={styles.reviewName}>{state.name}</p>
           <p className={styles.reviewDescription}>{copy.editor.review.description}</p>
+
+          {!publishResult ? (
+            <Field
+              id={slugId}
+              label={copy.publish.slugLabel}
+              help={state.slug !== null ? copy.publish.slugReadOnly : copy.publish.slugHelp}
+              error={slugError ?? undefined}
+              required
+            >
+              <Input
+                id={slugId}
+                type="text"
+                value={publishSlug}
+                readOnly={state.slug !== null}
+                autoComplete="off"
+                onChange={(event) => handleSlugChange(event.target.value)}
+              />
+            </Field>
+          ) : null}
+
           <dl className={styles.reviewCounts}>
             <div className={styles.reviewCount}>
               <dt>{copy.editor.review.pagesLabel}</dt>
@@ -864,7 +1015,39 @@ export function EditorClient(props: EditorClientProps) {
             </p>
           ) : null}
 
-          {reviewIssues.length > 0 ? (
+          {publishError ? (
+            <p className={styles.dialogError} role="alert">
+              {publishError}
+            </p>
+          ) : null}
+
+          {publishResult ? (
+            <div className={styles.publishSuccess}>
+              <Callout tone="success" title={copy.publish.publishedHeading}>
+                {interpolate(copy.publish.versionLabel, { version: publishResult.version })}
+              </Callout>
+              <div className={styles.publicUrlBlock}>
+                <p className={styles.publicUrlLabel}>{copy.publish.publicUrlLabel}</p>
+                <code className={styles.publicUrl}>{publishResult.url}</code>
+                <div className={styles.publicUrlActions}>
+                  <Button variant="secondary" onClick={() => void handleCopyPublicUrl()}>
+                    {copied ? copy.publish.copied : copy.publish.copyUrl}
+                  </Button>
+                  <Link
+                    href={publishResult.publicPath}
+                    variant="ctaSecondary"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {copy.publish.openApp}
+                  </Link>
+                  <Link href={`/studio/${appId}/versions`} variant="inline">
+                    {copy.publish.viewVersions}
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : reviewIssues.length > 0 ? (
             <div className={styles.issueSection}>
               <h3 className={styles.issueHeading}>{copy.editor.review.issuesHeading}</h3>
               <ol className={styles.issueList}>

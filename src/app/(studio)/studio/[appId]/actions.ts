@@ -5,6 +5,7 @@ import { copy } from '@/lib/copy';
 import { getCurrentUser } from '@/modules/accounts/server/session';
 import type { AppDocumentV1 } from '@/modules/apps/document';
 import { loadDraft, renameApp, saveDraft } from '@/modules/apps/server/apps';
+import { publishApp } from '@/modules/apps/server/publish';
 
 export async function saveDraftAction(
   formData: FormData,
@@ -50,6 +51,24 @@ export async function renameHeaderAction(
   );
   if (!result.ok) return result;
   return actionOk({ name: result.data.name });
+}
+
+export async function publishAppAction(
+  formData: FormData,
+): Promise<ActionResult<{ slug: string; version: number; publicPath: string }>> {
+  const user = await getCurrentUser();
+  if (!user) return actionFail('UNAUTHENTICATED');
+
+  const appId = formData.get('appId');
+  const slugRaw = formData.get('slug');
+  const slug = typeof slugRaw === 'string' && slugRaw.length > 0 ? slugRaw : null;
+  const result = await publishApp(user.id, typeof appId === 'string' ? appId : '', { slug });
+  if (!result.ok) return result;
+  return actionOk({
+    slug: result.data.slug,
+    version: result.data.version,
+    publicPath: `/a/${result.data.slug}`,
+  });
 }
 
 export interface ReloadedDraftActionData {

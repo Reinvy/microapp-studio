@@ -55,6 +55,23 @@ export async function appRecordCount(appId: string): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
+export async function latestAppRecord(
+  appId: string,
+): Promise<{ collectionKey: string; data: Record<string, unknown> } | null> {
+  const rows = await withTestDb(
+    (client) =>
+      client<{ collection_key: string; data: Record<string, unknown> }[]>`
+        SELECT collection_key, data FROM app_records
+        WHERE app_id = ${appId}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `,
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return { collectionKey: row.collection_key, data: row.data };
+}
+
 async function findOutboxEmail(to: string): Promise<OutboxEmail | null> {
   const dir = emailOutboxDir();
   let files: string[] = [];
