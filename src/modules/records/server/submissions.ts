@@ -5,6 +5,8 @@ import { copy } from '@/lib/copy';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
 import { validateDocument } from '@/modules/apps/document';
+import { resolveFormFields } from '@/modules/apps/form-binding';
+import { findNodeById } from '@/modules/canvas/tree';
 import { consumePublicSubmitRateLimits, getClientIp } from '@/modules/security/rate-limit';
 import {
   HONEYPOT_FIELD_NAME,
@@ -69,15 +71,19 @@ export async function submitPublicForm(input: SubmitPublicFormInput): Promise<Pu
     if (!parsed.ok) return genericError();
 
     const page = parsed.document.pages.find((candidate) => candidate.id === rawPageId);
-    const block = page?.blocks.find(
-      (candidate) => candidate.id === rawBlockId && candidate.type === 'form',
-    );
-    if (!page || !block || block.type !== 'form') return genericError();
+    if (!page) return genericError();
+    const target = findNodeById(page.nodes, rawBlockId);
+    if (!target || target.type !== 'form') return genericError();
 
     const collection = parsed.document.collections.find(
-      (candidate) => candidate.key === block.collectionKey,
+      (candidate) => candidate.key === target.props.collectionKey,
     );
     if (!collection) return genericError();
+
+    const resolved = resolveFormFields(target, parsed.document.collections);
+    if (resolved.errors.length > 0 || resolved.effectiveFields.length === 0) {
+      return genericError();
+    }
 
     const limits = await consumePublicSubmitRateLimits({
       ip: getClientIp(input.headers),
@@ -89,8 +95,8 @@ export async function submitPublicForm(input: SubmitPublicFormInput): Promise<Pu
     }
 
     const validation = validateFieldValues(
-      collection.fields,
-      readFieldFormData(collection.fields, input.formData),
+      resolved.effectiveFields,
+      readFieldFormData(resolved.effectiveFields, input.formData),
     );
     if (!validation.ok) {
       return { status: 'error', fieldErrors: validation.fieldErrors };

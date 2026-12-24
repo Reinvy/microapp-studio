@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
+import { Link } from '@/components/ui/Link';
 import { Select } from '@/components/ui/Select';
 import { Sheet } from '@/components/ui/Sheet.client';
 import { Table } from '@/components/ui/Table';
@@ -23,6 +24,7 @@ import {
   readFieldFormData,
   validateFieldValues,
 } from '@/modules/records/fields';
+import { DATA_ARCHIVE_COPY } from './archived-copy';
 import {
   createRecordAction,
   deleteRecordAction,
@@ -57,14 +59,29 @@ function formattedDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : formatDateTime(date);
 }
 
-function recordHeadline(record: RecordListItem, fields: readonly DocumentField[]): string {
+function recordHeadline(
+  record: RecordListItem,
+  fields: readonly DocumentField[],
+): { fieldKey: string | null; text: string } {
   for (const field of fields) {
     const value = record.data[field.key];
     if (value !== null && value !== undefined && String(value).trim() !== '') {
-      return displayValue(value);
+      return { fieldKey: field.key, text: displayValue(value) };
     }
   }
-  return formattedDate(record.createdAt);
+  return { fieldKey: null, text: formattedDate(record.createdAt) };
+}
+
+function focusFirstInvalid(form: HTMLFormElement | null): void {
+  if (!form) return;
+  const focus = () => {
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(focus);
+  } else {
+    setTimeout(focus, 0);
+  }
 }
 
 function RecordFieldInput({
@@ -73,12 +90,14 @@ function RecordFieldInput({
   initialValue,
   error,
   disabled,
+  onFieldChange,
 }: {
   baseId: string;
   field: DocumentField;
   initialValue: unknown;
   error?: string;
   disabled: boolean;
+  onFieldChange: (key: string) => void;
 }) {
   const id = `${baseId}-field-${field.key}`;
   const name = fieldInputName(field.key);
@@ -92,6 +111,7 @@ function RecordFieldInput({
           name={name}
           defaultChecked={Boolean(initialValue)}
           disabled={disabled}
+          onChange={() => onFieldChange(field.key)}
         />
       </Field>
     );
@@ -100,7 +120,13 @@ function RecordFieldInput({
   if (field.type === 'select') {
     return (
       <Field id={id} label={field.label} help={field.help} error={error} required={field.required}>
-        <Select id={id} name={name} defaultValue={value} disabled={disabled}>
+        <Select
+          id={id}
+          name={name}
+          defaultValue={value}
+          disabled={disabled}
+          onChange={() => onFieldChange(field.key)}
+        >
           <option value="">{copy.renderer.selectPlaceholder}</option>
           {(field.options ?? []).map((option) => (
             <option key={option} value={option}>
@@ -121,6 +147,7 @@ function RecordFieldInput({
           defaultValue={value}
           rows={4}
           disabled={disabled}
+          onChange={() => onFieldChange(field.key)}
         />
       </Field>
     );
@@ -144,6 +171,7 @@ function RecordFieldInput({
         step={field.type === 'number' ? 'any' : undefined}
         defaultValue={value}
         disabled={disabled}
+        onChange={() => onFieldChange(field.key)}
       />
     </Field>
   );
@@ -159,12 +187,14 @@ export function RecordsManager({
   const router = useRouter();
   const baseId = useId();
   const formId = `${baseId}-form`;
+  const formRef = useRef<HTMLFormElement>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<RecordListItem | null>(null);
   const [detailRecord, setDetailRecord] = useState<RecordListItem | null>(null);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [liveMessage, setLiveMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(false);
@@ -211,6 +241,27 @@ export function RecordsManager({
     router.replace(`/login?next=${encodeURIComponent(next)}`);
   };
 
+  const reportFieldErrors = (errors: Record<string, string>) => {
+    setFieldErrors(errors);
+    setFormError(null);
+    const messages = Object.values(errors);
+    setLiveMessage(
+      messages.length > 0
+        ? `${interpolate(DATA_ARCHIVE_COPY.errorSummary, { count: messages.length })} ${messages[0]}`
+        : copy.records.fieldRequired,
+    );
+    focusFirstInvalid(formRef.current);
+  };
+
+  const handleFieldChange = (key: string) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
@@ -219,8 +270,7 @@ export function RecordsManager({
     const raw = readFieldFormData(collection.fields, formData);
     const clientValidation = validateFieldValues(collection.fields, raw);
     if (!clientValidation.ok) {
-      setFieldErrors(clientValidation.fieldErrors);
-      setFormError(null);
+      reportFieldErrors(clientValidation.fieldErrors);
       return;
     }
 
@@ -240,9 +290,11 @@ export function RecordsManager({
         setEditingRecord(null);
         router.refresh();
       } else if (result.code === 'VALIDATION') {
-        setFieldErrors(result.fieldErrors ?? {});
-        if (!result.fieldErrors || Object.keys(result.fieldErrors).length === 0) {
+        if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
+          reportFieldErrors(result.fieldErrors);
+        } else {
           setFormError(copy.records.fieldRequired);
+          setLiveMessage(copy.records.fieldRequired);
         }
       } else if (result.code === 'UNAUTHENTICATED') {
         redirectToLogin();
@@ -268,6 +320,7 @@ export function RecordsManager({
       const formData = new FormData();
       formData.set('appId', appId);
       formData.set('recordId', detailRecord.id);
+      formData.set('collectionKey', collection.key);
       const result = await deleteRecordAction(formData);
       if (result.ok) {
         setDetailRecord(null);
@@ -287,15 +340,54 @@ export function RecordsManager({
 
   const emptyTitle = query ? copy.records.noSearchTitle : copy.records.emptyTitle;
   const emptyBody = query ? copy.records.noSearchBody : copy.records.emptyBody;
+  const tableLabel = interpolate(copy.records.tableLabel, { collection: collection.name });
+  const exportUrl = `/api/apps/${appId}/export/${encodeURIComponent(collection.key)}`;
 
   return (
     <div className={styles.manager}>
+      <div className={styles.toolbar}>
+        <form
+          method="get"
+          action={`/studio/${appId}/data`}
+          className={styles.searchForm}
+          role="search"
+        >
+          <input type="hidden" name="collection" value={collection.key} />
+          <div className={styles.searchField}>
+            <Field id={`${baseId}-search`} label={copy.records.searchLabel}>
+              <Input
+                id={`${baseId}-search`}
+                name="q"
+                type="search"
+                defaultValue={query}
+              />
+            </Field>
+          </div>
+          <Button type="submit" variant="secondary">
+            {copy.records.searchAction}
+          </Button>
+          {query ? (
+            <Link
+              href={`/studio/${appId}/data?collection=${encodeURIComponent(collection.key)}`}
+              variant="inline"
+            >
+              {copy.records.clearSearch}
+            </Link>
+          ) : null}
+        </form>
+        <div className={styles.toolbarActions}>
+          <a className={styles.exportLink} href={exportUrl} download>
+            {copy.records.export}
+          </a>
+          <Button type="button" onClick={openCreate}>
+            <PlusIcon />
+            <span>{copy.records.add}</span>
+          </Button>
+        </div>
+      </div>
+
       <div className={styles.managerBar}>
         <p className={styles.total}>{interpolate(copy.records.totalLabel, { count: total })}</p>
-        <Button onClick={openCreate}>
-          <PlusIcon />
-          <span>{copy.records.add}</span>
-        </Button>
       </div>
 
       {records.length === 0 ? (
@@ -303,9 +395,7 @@ export function RecordsManager({
       ) : (
         <>
           <div className={styles.desktopTable}>
-            <Table
-              label={interpolate(copy.records.tableLabel, { collection: collection.name })}
-            >
+            <Table label={tableLabel}>
               <thead>
                 <tr>
                   {collection.fields.map((field) => (
@@ -321,7 +411,11 @@ export function RecordsManager({
                 {records.map((record) => (
                   <tr key={record.id}>
                     {collection.fields.map((field) => (
-                      <td key={field.key}>{displayValue(record.data[field.key])}</td>
+                      <td key={field.key}>
+                        <div className={styles.cellText} title={displayValue(record.data[field.key])}>
+                          {displayValue(record.data[field.key])}
+                        </div>
+                      </td>
                     ))}
                     <td>
                       <time dateTime={record.createdAt}>{formattedDate(record.createdAt)}</time>
@@ -330,6 +424,9 @@ export function RecordsManager({
                       <Button
                         variant="secondary"
                         className={styles.rowAction}
+                        aria-label={interpolate(DATA_ARCHIVE_COPY.detailLabel, {
+                          headline: recordHeadline(record, collection.fields).text,
+                        })}
                         onClick={() => {
                           setConfirmDelete(false);
                           setDetailError(null);
@@ -349,40 +446,49 @@ export function RecordsManager({
             className={styles.mobileList}
             aria-label={interpolate(copy.records.listLabel, { collection: collection.name })}
           >
-            {records.map((record) => (
-              <li key={record.id} className={styles.mobileItem}>
-                <div className={styles.mobileItemTop}>
-                  <p className={styles.mobileTitle}>
-                    {recordHeadline(record, collection.fields)}
-                  </p>
-                  <Button
-                    variant="secondary"
-                    className={styles.rowAction}
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      setDetailError(null);
-                      setDetailRecord(record);
-                    }}
-                  >
-                    {copy.records.detail}
-                  </Button>
-                </div>
-                <dl className={styles.mobileDetails}>
-                  {collection.fields.slice(1).map((field) => (
-                    <div key={field.key} className={styles.detailRow}>
-                      <dt>{field.label}</dt>
-                      <dd>{displayValue(record.data[field.key])}</dd>
-                    </div>
-                  ))}
-                  <div className={styles.detailRow}>
-                    <dt>{copy.records.createdColumn}</dt>
-                    <dd>
-                      <time dateTime={record.createdAt}>{formattedDate(record.createdAt)}</time>
-                    </dd>
+            {records.map((record) => {
+              const headline = recordHeadline(record, collection.fields);
+              const remainingFields = collection.fields.filter(
+                (field) => field.key !== headline.fieldKey,
+              );
+              return (
+                <li key={record.id} className={styles.mobileItem}>
+                  <div className={styles.mobileItemTop}>
+                    <p className={styles.mobileTitle}>{headline.text}</p>
+                    <Button
+                      variant="secondary"
+                      className={styles.rowAction}
+                      aria-label={interpolate(DATA_ARCHIVE_COPY.detailLabel, {
+                        headline: headline.text,
+                      })}
+                      onClick={() => {
+                        setConfirmDelete(false);
+                        setDetailError(null);
+                        setDetailRecord(record);
+                      }}
+                    >
+                      {copy.records.detail}
+                    </Button>
                   </div>
-                </dl>
-              </li>
-            ))}
+                  <dl className={styles.mobileDetails}>
+                    {remainingFields.map((field) => (
+                      <div key={field.key} className={styles.detailRow}>
+                        <dt>{field.label}</dt>
+                        <dd>{displayValue(record.data[field.key])}</dd>
+                      </div>
+                    ))}
+                    {headline.fieldKey !== null ? (
+                      <div className={styles.detailRow}>
+                        <dt>{copy.records.createdColumn}</dt>
+                        <dd>
+                          <time dateTime={record.createdAt}>{formattedDate(record.createdAt)}</time>
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -407,6 +513,7 @@ export function RecordsManager({
       >
         {formOpen ? (
           <form
+            ref={formRef}
             key={editingRecord?.id ?? 'new'}
             id={formId}
             className={styles.form}
@@ -415,6 +522,9 @@ export function RecordsManager({
               void handleSubmit(event);
             }}
           >
+            <p className={styles.srOnly} role="status" aria-live="polite">
+              {liveMessage}
+            </p>
             {formError ? (
               <p className={styles.formError} role="alert">
                 {formError}
@@ -428,6 +538,7 @@ export function RecordsManager({
                 initialValue={initialData[field.key]}
                 error={fieldErrors[field.key]}
                 disabled={pending}
+                onFieldChange={handleFieldChange}
               />
             ))}
           </form>
@@ -472,6 +583,14 @@ export function RecordsManager({
                   <dd>{displayValue(detailRecord.data[field.key])}</dd>
                 </div>
               ))}
+              {Object.keys(detailRecord.data)
+                .filter((key) => !collection.fields.some((field) => field.key === key))
+                .map((key) => (
+                  <div key={key} className={styles.detailRow}>
+                    <dt>{key}</dt>
+                    <dd>{displayValue(detailRecord.data[key])}</dd>
+                  </div>
+                ))}
               <div className={styles.detailRow}>
                 <dt>{copy.records.createdColumn}</dt>
                 <dd>

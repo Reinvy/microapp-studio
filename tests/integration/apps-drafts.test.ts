@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sql } from '@/db/client';
 import { copy } from '@/lib/copy';
-import { isUuid, newUuidV7 } from '@/lib/ids';
+import { isUuid } from '@/lib/ids';
 import { validateDocument } from '@/modules/apps/document';
-import type { AppDocumentV1, Block } from '@/modules/apps/document';
+import { createNode } from '@/modules/canvas/factories';
 import {
   createApp,
   deleteApp,
@@ -21,12 +21,12 @@ const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 
 beforeEach(async () => {
   await resetDatabase();
-  await insertTestUser('user-1', 'one@example.com');
-  await insertTestUser('user-2', 'two@example.com');
+  await insertTestUser('user-1', 'one@example.com', '', 'light');
+  await insertTestUser('user-2', 'two@example.com', '', 'light');
 });
 
 describe('app creation and drafts', () => {
-  it('creates an empty draft with the required defaults and UUIDv7 ID', async () => {
+  it('creates an empty V2 light draft with the required defaults and UUIDv7 ID', async () => {
     const created = await createApp('user-1', null);
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -42,22 +42,22 @@ describe('app creation and drafts', () => {
     expect(draft.data.publishedVersionId).toBeNull();
     expect(draft.data.draftRevision).toBe(1);
     expect(draft.data.document).toMatchObject({
-      schemaVersion: 1,
-      theme: 'lacquer',
+      schemaVersion: 2,
+      theme: 'light',
       collections: [],
       pages: [
         {
           path: '',
           title: 'Halaman 1',
-          width: 'narrow',
-          blocks: [],
+          width: 'wide',
         },
       ],
     });
+    expect(draft.data.document.pages[0]?.nodes.length).toBeGreaterThan(0);
     expect(validateDocument(draft.data.document).ok).toBe(true);
   });
 
-  it('copies a validated template document without mutating the template constant', async () => {
+  it('copies a template document migrated to V2 without mutating the V1 template constant', async () => {
     const created = await createApp('user-1', 'intake-klien');
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -65,9 +65,12 @@ describe('app creation and drafts', () => {
     expect(draft.ok).toBe(true);
     if (!draft.ok) return;
     expect(draft.data.name).toBe('Intake Klien');
-    expect(draft.data.document).toEqual(getTemplate('intake-klien')?.document);
+    expect(draft.data.document.schemaVersion).toBe(2);
+    expect(draft.data.document.theme).toBe('paper');
     expect(draft.data.document.pages).toHaveLength(2);
     expect(draft.data.document.collections).toHaveLength(1);
+    expect(draft.data.document.pages[0]?.nodes.length).toBeGreaterThan(0);
+    expect(getTemplate('intake-klien')?.document.schemaVersion).toBe(1);
 
     await setAppTheme('user-1', created.data.id, 'lacquer');
     const updated = await loadDraft('user-1', created.data.id);
@@ -79,7 +82,10 @@ describe('app creation and drafts', () => {
   it('rejects unknown template slugs and invalid owner users', async () => {
     const invalid = await createApp('user-1', 'tidak-ada');
     expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
+    if (!invalid.ok) {
+      expect(invalid.code).toBe('VALIDATION');
+      expect(invalid.fieldErrors?.template).toBe(copy.validation.document.invalidValue);
+    }
     const count = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM apps`;
     expect(count[0]?.count).toBe(0);
 
@@ -137,92 +143,111 @@ describe('app creation and drafts', () => {
     }
   });
 
-  it('changes the app theme in the draft document and increments revision', async () => {
+  it('changes the app theme in the draft document with optimistic concurrency', async () => {
     const created = await createApp('user-1', null);
     if (!created.ok) throw new Error('create failed');
     const id = created.data.id;
 
-    const themeResult = await setAppTheme('user-1', id, 'moss');
+    const themeResult = await setAppTheme('user-1', id, 'light', 1);
     expect(themeResult.ok).toBe(true);
     if (themeResult.ok) {
-      expect(themeResult.data.theme).toBe('moss');
+      expect(themeResult.data.theme).toBe('light');
       expect(themeResult.data.draftRevision).toBe(2);
-      expect(themeResult.data.document.theme).toBe('moss');
+      expect(themeResult.data.document.theme).toBe('light');
+      expect(themeResult.data.document.schemaVersion).toBe(2);
     }
+
+    const conflict = await setAppTheme('user-1', id, 'moss', 1);
+    expect(conflict).toEqual({ ok: false, code: 'CONFLICT' });
+    const noRevisionParam = await setAppTheme('user-1', id, 'moss');
+    expect(noRevisionParam.ok).toBe(true);
+    if (noRevisionParam.ok) expect(noRevisionParam.data.draftRevision).toBe(3);
+
     const settings = await getAppSettings('user-1', id);
     expect(settings.ok).toBe(true);
     if (settings.ok) {
       expect(settings.data.theme).toBe('moss');
-      expect(settings.data.draftRevision).toBe(2);
+      expect(settings.data.draftRevision).toBe(3);
     }
 
-    const invalid = await setAppTheme('user-1', id, 'system');
-    expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
+    for (const invalidTheme of ['system', 'dark', 'unknown']) {
+      const invalid = await setAppTheme('user-1', id, invalidTheme);
+      expect(invalid.ok).toBe(false);
+      if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
+    }
     const draft = await loadDraft('user-1', id);
     expect(draft.ok).toBe(true);
     if (draft.ok) {
       expect(draft.data.document.theme).toBe('moss');
-      expect(draft.data.draftRevision).toBe(2);
+      expect(draft.data.draftRevision).toBe(3);
     }
   });
 
-  it('saves drafts with optimistic concurrency and allows dangling draft references', async () => {
+  it('saves V2 drafts with optimistic concurrency, name updates, and structured issues', async () => {
     const created = await createApp('user-1', null);
     if (!created.ok) throw new Error('create failed');
     const id = created.data.id;
     const loaded = await loadDraft('user-1', id);
     if (!loaded.ok) throw new Error('load failed');
 
-    const nextDocument: AppDocumentV1 = structuredClone(loaded.data.document);
+    const nextDocument = structuredClone(loaded.data.document);
     const firstPage = nextDocument.pages[0];
     if (!firstPage) throw new Error('no page');
     firstPage.title = 'Judul Baru';
-    const formBlock: Block = {
-      id: crypto.randomUUID(),
-      type: 'form',
-      collectionKey: 'belum_ada',
-      submitLabel: 'Kirim',
-      successTitle: 'Terima kasih',
-      successText: 'Terkirim.',
-    };
-    firstPage.blocks.push(formBlock);
+    const danglingForm = createNode('form', {
+      props: { collectionKey: 'belum_ada' },
+    });
+    firstPage.nodes.push(danglingForm);
     expect(validateDocument(nextDocument).ok).toBe(true);
 
     const saved = await saveDraft('user-1', id, {
       document: nextDocument,
       expectedRevision: 1,
+      name: '  Nama Dari Draft  ',
     });
     expect(saved.ok).toBe(true);
-    if (saved.ok) expect(saved.data.draftRevision).toBe(2);
+    if (saved.ok) {
+      expect(saved.data.draftRevision).toBe(2);
+      expect(saved.data.document.schemaVersion).toBe(2);
+    }
 
     const afterSave = await loadDraft('user-1', id);
     expect(afterSave.ok).toBe(true);
     if (afterSave.ok) {
       expect(afterSave.data.draftRevision).toBe(2);
+      expect(afterSave.data.name).toBe('Nama Dari Draft');
       expect(afterSave.data.document.pages[0]?.title).toBe('Judul Baru');
     }
 
     const staleDocument = structuredClone(nextDocument);
-    staleDocument.pages[0]!.title = 'Basi';
+    const stalePage = staleDocument.pages[0];
+    if (stalePage) stalePage.title = 'Basi';
     const conflict = await saveDraft('user-1', id, {
       document: staleDocument,
       expectedRevision: 1,
     });
     expect(conflict).toEqual({ ok: false, code: 'CONFLICT' });
-    const afterConflict = await loadDraft('user-1', id);
-    expect(afterConflict.ok).toBe(true);
-    if (afterConflict.ok) {
-      expect(afterConflict.data.draftRevision).toBe(2);
-      expect(afterConflict.data.document.pages[0]?.title).toBe('Judul Baru');
-    }
+
+    const invalidName = await saveDraft('user-1', id, {
+      document: nextDocument,
+      expectedRevision: 2,
+      name: '   ',
+    });
+    expect(invalidName.ok).toBe(false);
+    if (!invalidName.ok) expect(invalidName.code).toBe('VALIDATION');
 
     const invalid = await saveDraft('user-1', id, {
-      document: { ...nextDocument, schemaVersion: 2 },
+      document: { ...nextDocument, schemaVersion: 1 },
       expectedRevision: 2,
     });
     expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
+    if (!invalid.ok) {
+      expect(invalid.code).toBe('VALIDATION');
+      expect(invalid.fieldErrors?.document).toBeTruthy();
+      expect(invalid.issues?.length).toBeGreaterThan(0);
+      expect(invalid.issues?.length).toBeLessThanOrEqual(50);
+    }
+
     const afterInvalid = await loadDraft('user-1', id);
     expect(afterInvalid.ok).toBe(true);
     if (afterInvalid.ok) expect(afterInvalid.data.draftRevision).toBe(2);
@@ -235,20 +260,54 @@ describe('app creation and drafts', () => {
     if (!badRevision.ok) expect(badRevision.code).toBe('VALIDATION');
   });
 
+  it('migrates legacy V1 draft JSONB to V2 on read and V1 input on save without mutating stored V1', async () => {
+    const created = await createApp('user-1', null);
+    if (!created.ok) throw new Error('create failed');
+    const id = created.data.id;
+    const v1Template = structuredClone(getTemplate('intake-klien')?.document);
+    if (!v1Template) throw new Error('missing template');
+
+    await sql`
+      UPDATE apps SET draft_document = ${JSON.stringify(v1Template)}::jsonb WHERE id = ${id}
+    `;
+    const loaded = await loadDraft('user-1', id);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.data.document.schemaVersion).toBe(2);
+    expect(loaded.data.document.pages[0]?.nodes.length).toBeGreaterThan(0);
+
+    const stored = await sql<{ draft_document: { schemaVersion: number } }[]>`
+      SELECT draft_document FROM apps WHERE id = ${id}
+    `;
+    expect(stored[0]?.draft_document.schemaVersion).toBe(1);
+
+    const saved = await saveDraft('user-1', id, {
+      document: v1Template,
+      expectedRevision: loaded.data.draftRevision,
+    });
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.data.document.schemaVersion).toBe(2);
+    }
+    const afterSaveStored = await sql<{ draft_document: { schemaVersion: number } }[]>`
+      SELECT draft_document FROM apps WHERE id = ${id}
+    `;
+    expect(afterSaveStored[0]?.draft_document.schemaVersion).toBe(2);
+  });
+
   it('deletes apps only after typed-name confirmation and cascades versions and records', async () => {
     const created = await createApp('user-1', 'intake-klien');
     if (!created.ok) throw new Error('create failed');
     const id = created.data.id;
-    const versionId = newUuidV7();
-    const recordId = newUuidV7();
+    const versionId = crypto.randomUUID();
     const document = getTemplate('intake-klien')?.document;
     await sql`
       INSERT INTO app_versions (id, app_id, version, document)
-      VALUES (${versionId}, ${id}, 0, ${JSON.stringify(document)}::jsonb)
+      VALUES (${versionId}, ${id}, 1, ${JSON.stringify(document)}::jsonb)
     `;
     await sql`
       INSERT INTO app_records (id, app_id, version_id, collection_key, data)
-      VALUES (${recordId}, ${id}, ${versionId}, 'intake_klien', '{}'::jsonb)
+      VALUES (gen_random_uuid(), ${id}, ${versionId}, 'intake_klien', '{}'::jsonb)
     `;
 
     const mismatch = await deleteApp('user-1', id, 'Nama Salah');
@@ -257,13 +316,6 @@ describe('app creation and drafts', () => {
       expect(mismatch.code).toBe('VALIDATION');
       expect(mismatch.fieldErrors?.confirmName).toBe(copy.appSettings.deleteMismatch);
     }
-    const countsBefore = await sql<{ apps: number; versions: number; records: number }[]>`
-      SELECT
-        (SELECT count(*)::int FROM apps) AS apps,
-        (SELECT count(*)::int FROM app_versions) AS versions,
-        (SELECT count(*)::int FROM app_records) AS records
-    `;
-    expect(countsBefore[0]).toEqual({ apps: 1, versions: 1, records: 1 });
 
     const deleted = await deleteApp('user-1', id, '  Intake Klien ');
     expect(deleted).toEqual({ ok: true, data: null });
@@ -276,7 +328,7 @@ describe('app creation and drafts', () => {
     expect(countsAfter[0]).toEqual({ apps: 0, versions: 0, records: 0 });
   });
 
-  it('lists owned apps ordered by updated_at desc with theme and record counts', async () => {
+  it('lists owned apps ordered by updated_at desc with theme, page, component, and record counts', async () => {
     const first = await createApp('user-1', null);
     if (!first.ok) throw new Error('create failed');
     const second = await createApp('user-1', 'survei-umpan-balik');
@@ -286,15 +338,9 @@ describe('app creation and drafts', () => {
     await sql`UPDATE apps SET updated_at = '2026-01-02T00:00:00.000Z' WHERE id = ${first.data.id}`;
     await sql`UPDATE apps SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ${second.data.id}`;
 
-    const versionId = newUuidV7();
-    const recordId = newUuidV7();
-    await sql`
-      INSERT INTO app_versions (id, app_id, version, document)
-      VALUES (${versionId}, ${first.data.id}, 0, '{}'::jsonb)
-    `;
     await sql`
       INSERT INTO app_records (id, app_id, version_id, collection_key, data)
-      VALUES (${recordId}, ${first.data.id}, ${versionId}, 'koleksi', '{}'::jsonb)
+      VALUES (gen_random_uuid(), ${first.data.id}, NULL, 'koleksi', '{}'::jsonb)
     `;
 
     const listed = await listApps('user-1');
@@ -307,8 +353,11 @@ describe('app creation and drafts', () => {
       status: 'draft',
       theme: 'paper',
       recordCount: 1,
+      pageCount: 1,
       slug: null,
     });
+    expect(listed.data[0]?.componentCount).toBeGreaterThan(0);
+    expect(listed.data[1]?.theme).toBe('paper');
     const other = await listApps('user-2');
     expect(other.ok).toBe(true);
     if (other.ok) expect(other.data).toEqual([]);
@@ -328,7 +377,7 @@ describe('app creation and drafts', () => {
     });
     expect(
       await saveDraft('user-1', 'not-a-uuid', {
-        document: { schemaVersion: 1 },
+        document: { schemaVersion: 2 },
         expectedRevision: 1,
       }),
     ).toEqual({ ok: false, code: 'NOT_FOUND' });

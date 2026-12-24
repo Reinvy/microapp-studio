@@ -1,319 +1,218 @@
 import { describe, expect, it } from 'vitest';
-import { validateForPublish } from '@/modules/apps/document';
-import type { AppDocumentV1, Page } from '@/modules/apps/document';
+import { validateDocument, validateForPublish } from '@/modules/apps/document';
+import type { AppDocumentV2 } from '@/modules/apps/document';
 import {
-  createBlock,
-  createEmptyDocument,
-  createField,
-  createPage,
-} from '@/modules/apps/factories';
+  addCollectionCommand,
+  addFieldToCollectionCommand,
+  addPageToDocument,
+  addPublicSampleCollectionCommand,
+  countIncomingPageLinks,
+  deleteCollectionCommand,
+  deleteFieldCommand,
+  deletePageFromDocument,
+  duplicatePageInDocument,
+  insertComponentAt,
+  reorderPageInDocument,
+  updateCollectionCommand,
+  updateFieldCommand,
+  updateNodePropsCommand,
+} from '@/modules/canvas/commands';
+import { createEmptyDocumentV2 } from '@/modules/canvas/factories';
 import {
-  addBlock,
-  addField,
-  addPage,
   countCollectionReferences,
   countFieldReferences,
-  deleteCollection,
-  deleteField,
-  deletePage,
-  moveBlock,
-  moveField,
-  movePage,
-  normalizePagePaths,
-  updateBlock,
-  updateCollection,
-  updateField,
-} from '@/modules/apps/editor-ops';
+  reorderFieldInCollection,
+} from '@/components/studio/editor/collection-helpers';
+import { walkNodes } from '@/modules/canvas/tree';
 
-function documentWithPages(pages: Page[]): AppDocumentV1 {
-  return {
-    schemaVersion: 1,
-    theme: 'lacquer',
-    collections: [],
-    pages,
-  };
+function insertOrThrow(
+  doc: AppDocumentV2,
+  options: Parameters<typeof insertComponentAt>[1],
+): { document: AppDocumentV2; affectedIds: string[] } {
+  const result = insertComponentAt(doc, options);
+  if (!result.ok) throw new Error(result.reason);
+  return { document: result.document, affectedIds: result.affectedIds };
 }
 
-function titledPage(title: string, path: string): Page {
-  return { ...createPage({ existingPages: [{ id: crypto.randomUUID(), path: 'x', title: 'x', width: 'narrow', blocks: [] }] }), title, path };
-}
+describe('editor page management (V2)', () => {
+  it('adds pages with unique paths and reorders without rewriting public paths', () => {
+    let doc = createEmptyDocumentV2();
+    const home = doc.pages[0]!;
+    const about = addPageToDocument(doc, { title: 'Tentang' });
+    doc = about.document;
+    const contact = addPageToDocument(doc, { title: 'Kontak' });
+    doc = contact.document;
+    expect(doc.pages.map((page) => page.path)).toEqual(['', 'tentang', 'kontak']);
 
-describe('editor page validation and ordering', () => {
-  it('keeps first page path empty and preserves other paths on reorder', () => {
-    const beranda = titledPage('Beranda', '');
-    const tentang = titledPage('Tentang', 'tentang');
-    const kontak = titledPage('Kontak', 'kontak');
-    const base = documentWithPages([beranda, tentang, kontak]);
+    const reordered = reorderPageInDocument(doc, contact.pageId, 'up');
+    expect(reordered.pages.map((page) => page.id)).toEqual([home.id, contact.pageId, about.pageId]);
+    expect(reordered.pages.map((page) => page.path)).toEqual(['', 'kontak', 'tentang']);
+    expect(validateDocument(reordered).ok).toBe(true);
 
-    const movedMiddle = movePage(base, kontak.id, 'up');
-    expect(movedMiddle.pages.map((page) => page.id)).toEqual([beranda.id, kontak.id, tentang.id]);
-    expect(movedMiddle.pages.map((page) => page.path)).toEqual(['', 'kontak', 'tentang']);
-
-    const movedFirst = movePage(base, tentang.id, 'up');
-    expect(movedFirst.pages.map((page) => page.id)).toEqual([tentang.id, beranda.id, kontak.id]);
-    expect(movedFirst.pages[0]?.path).toBe('');
-    expect(movedFirst.pages[1]?.path).toBe('beranda');
-    expect(movedFirst.pages[2]?.path).toBe('kontak');
+    const movedHome = reorderPageInDocument(reordered, home.id, 'down');
+    expect(movedHome.pages[0]?.id).toBe(contact.pageId);
+    expect(movedHome.pages[0]?.path).toBe('kontak');
+    expect(movedHome.pages.find((page) => page.id === home.id)?.path).toBe('');
+    expect(validateDocument(movedHome).ok).toBe(true);
   });
 
-  it('suffixes generated paths when a displaced first page title collides', () => {
-    const first = titledPage('Tentang', '');
-    const second = titledPage('Halaman Lain', 'lain');
-    const third = titledPage('Tentang Lain', 'tentang');
-    const base = documentWithPages([first, second, third]);
+  it('duplicates pages with fresh node ids and never deletes the last page', () => {
+    let doc = createEmptyDocumentV2();
+    const pageId = doc.pages[0]!.id;
+    const withHeading = insertOrThrow(doc, { type: 'heading', pageId });
+    doc = withHeading.document;
 
-    const moved = movePage(base, second.id, 'up');
-    expect(moved.pages[0]?.id).toBe(second.id);
-    expect(moved.pages[0]?.path).toBe('');
-    expect(moved.pages[1]?.id).toBe(first.id);
-    expect(moved.pages[1]?.path).toBe('tentang-2');
-    expect(moved.pages[2]?.path).toBe('tentang');
+    const duplicated = duplicatePageInDocument(doc, pageId);
+    expect(duplicated).not.toBeNull();
+    if (!duplicated) return;
+    expect(duplicated.document.pages).toHaveLength(2);
+    const originalIds = new Set<string>();
+    walkNodes(doc.pages[0]!.nodes, (node) => originalIds.add(node.id));
+    const copyPage = duplicated.document.pages.find((page) => page.id === duplicated.pageId)!;
+    const copyIds: string[] = [];
+    walkNodes(copyPage.nodes, (node) => copyIds.push(node.id));
+    expect(copyIds.some((id) => originalIds.has(id))).toBe(false);
+
+    const afterDelete = deletePageFromDocument(duplicated.document, duplicated.pageId);
+    expect(afterDelete.pages).toHaveLength(1);
+    expect(deletePageFromDocument(afterDelete, pageId)).toBe(afterDelete);
   });
 
-  it('assigns the empty path to the new first page when deleting the first page', () => {
-    const first = titledPage('Beranda', '');
-    const second = titledPage('Tentang', 'tentang');
-    const third = titledPage('Kontak', 'kontak');
-    const base = documentWithPages([first, second, third]);
-
-    const deletedFirst = deletePage(base, first.id);
-    expect(deletedFirst.pages.map((page) => page.id)).toEqual([second.id, third.id]);
-    expect(deletedFirst.pages.map((page) => page.path)).toEqual(['', 'kontak']);
-
-    const deletedMiddle = deletePage(base, second.id);
-    expect(deletedMiddle.pages.map((page) => page.path)).toEqual(['', 'kontak']);
-
-    const single = deletePage(deletedFirst, second.id);
-    expect(single.pages.map((page) => page.id)).toEqual([third.id]);
-    expect(single.pages[0]?.path).toBe('');
-    expect(deletePage(single, third.id)).toBe(single);
-  });
-
-  it('is idempotent when the path invariant already holds', () => {
-    const document = createEmptyDocument();
-    expect(normalizePagePaths(document)).toBe(document);
-    const changed = normalizePagePaths({
-      ...document,
-      pages: [{ ...document.pages[0]!, path: 'beranda' }],
+  it('counts incoming page links before deleting a linked page', () => {
+    let doc = createEmptyDocumentV2();
+    const home = doc.pages[0]!;
+    const about = addPageToDocument(doc, { title: 'Tentang' });
+    doc = about.document;
+    const inserted = insertOrThrow(doc, { type: 'link', pageId: home.id });
+    doc = updateNodePropsCommand(inserted.document, home.id, inserted.affectedIds, {
+      target: { type: 'page', pageId: about.pageId },
     });
-    expect(changed.pages[0]?.path).toBe('');
-    expect(normalizePagePaths(changed)).toBe(changed);
-  });
-
-  it('enforces the page maximum of 8 and unique generated paths', () => {
-    let document = createEmptyDocument();
-    for (let index = 0; index < 7; index += 1) {
-      const next = addPage(document);
-      expect(next).not.toBeNull();
-      if (!next) return;
-      document = next;
-    }
-    expect(document.pages).toHaveLength(8);
-    expect(addPage(document)).toBeNull();
-    const paths = document.pages.map((page) => page.path);
-    expect(paths[0]).toBe('');
-    expect(new Set(paths).size).toBe(8);
-    expect(paths.slice(1).every((path) => path.length > 0)).toBe(true);
-  });
-
-  it('does not change paths when only titles or widths change', () => {
-    const first = titledPage('Beranda', '');
-    const second = titledPage('Tentang', 'tentang');
-    const document = documentWithPages([first, second]);
-    const updated = {
-      ...document,
-      pages: document.pages.map((page) =>
-        page.id === first.id ? { ...page, path: 'tidak-boleh' } : page,
-      ),
-    };
-    const normalized = normalizePagePaths(updated);
-    expect(normalized.pages[0]?.path).toBe('');
+    expect(countIncomingPageLinks(doc, about.pageId)).toBe(1);
+    expect(countIncomingPageLinks(doc, home.id)).toBe(0);
   });
 });
 
-describe('editor block and collection operations', () => {
-  it('inserts new blocks after the selected block and enforces the 40-block limit', () => {
-    let document = createEmptyDocument();
-    const pageId = document.pages[0]!.id;
-    const first = addBlock(document, pageId, 'heading');
-    expect(first).not.toBeNull();
-    if (!first) return;
-    document = first.document;
-    const second = addBlock(document, pageId, 'text');
-    if (!second) return;
-    document = second.document;
-    const inserted = addBlock(document, pageId, 'callout', first.blockId);
-    expect(inserted).not.toBeNull();
-    if (!inserted) return;
-    document = inserted.document;
-    expect(document.pages[0]?.blocks.map((block) => block.type)).toEqual([
-      'heading',
-      'callout',
-      'text',
-    ]);
-    expect(inserted.blockId).not.toBe(first.blockId);
-
-    const reordered = moveBlock(document, pageId, inserted.blockId, 'up');
-    expect(reordered.pages[0]?.blocks.map((block) => block.type)).toEqual([
-      'callout',
-      'heading',
-      'text',
-    ]);
-    expect(moveBlock(reordered, pageId, inserted.blockId, 'up')).toBe(reordered);
-
-    let full = createEmptyDocument();
-    const fullPageId = full.pages[0]!.id;
-    for (let index = 0; index < 40; index += 1) {
-      const result = addBlock(full, fullPageId, 'divider');
-      expect(result).not.toBeNull();
-      if (!result) return;
-      full = result.document;
+describe('editor collection and field operations (V2)', () => {
+  it('caps collections at 30 and fields at 24, supports reorder, and edits metadata', () => {
+    let doc = createEmptyDocumentV2();
+    for (let index = 0; index < 30; index += 1) {
+      doc = addCollectionCommand(doc).document;
     }
-    expect(full.pages[0]?.blocks).toHaveLength(40);
-    expect(addBlock(full, fullPageId, 'text')).toBeNull();
+    expect(doc.collections).toHaveLength(30);
+    const overflowCollection = addCollectionCommand(doc);
+    expect(overflowCollection.document.collections).toHaveLength(30);
+    expect(validateDocument(overflowCollection.document).ok).toBe(true);
+
+    let single = createEmptyDocumentV2();
+    const added = addCollectionCommand(single);
+    single = added.document;
+    const key = added.collection.key;
+    while ((single.collections[0]?.fields.length ?? 0) < 24) {
+      single = addFieldToCollectionCommand(single, key, 'text').document;
+    }
+    expect(single.collections[0]?.fields).toHaveLength(24);
+    const overflowField = addFieldToCollectionCommand(single, key, 'text');
+    expect(overflowField.document.collections[0]?.fields).toHaveLength(24);
+
+    const [first, second] = single.collections[0]!.fields;
+    const reordered = reorderFieldInCollection(single, key, second!.key, 'up');
+    expect(reordered.collections[0]?.fields[0]?.key).toBe(second!.key);
+    expect(
+      reorderFieldInCollection(reordered, key, second!.key, 'up').collections[0]?.fields[0]?.key,
+    ).toBe(second!.key);
+
+    const updated = updateFieldCommand(single, key, first!.key, {
+      label: 'Nama Baru',
+      required: false,
+      help: 'Pilih salah satu',
+    });
+    const updatedField = updated.collections[0]?.fields.find((field) => field.key === first!.key);
+    expect(updatedField?.label).toBe('Nama Baru');
+    expect(updatedField?.required).toBe(false);
+    expect(updatedField?.help).toBe('Pilih salah satu');
+
+    const deleted = deleteFieldCommand(single, key, first!.key);
+    expect(deleted.collections[0]?.fields).toHaveLength(23);
   });
 
-  it('creates every block type with schema-valid defaults', () => {
-    for (const type of ['heading', 'text', 'callout', 'divider', 'form', 'records', 'link'] as const) {
-      const created = createBlock(type, []);
-      expect(created.block.type).toBe(type);
-      expect(created.collections.length === 0).toBe(type !== 'form' && type !== 'records');
-    }
-  });
+  it('flags broken data bindings and blocks publish until references are fixed', () => {
+    let doc = createEmptyDocumentV2();
+    const pageId = doc.pages[0]!.id;
+    const sample = addPublicSampleCollectionCommand(doc);
+    doc = sample.document;
+    const collection = sample.collection;
+    expect(collection.publicRead).toBe(true);
 
-  it('enforces collection field minimum and maximum', () => {
-    let document = createEmptyDocument();
-    const collection: AppDocumentV1['collections'][number] = {
-      key: 'tamu',
-      name: 'Tamu',
-      publicRead: false,
-      fields: [createField('text', { key: 'nama', label: 'Nama' })],
-    };
-    document = { ...document, collections: [collection] };
-    expect(deleteField(document, 'tamu', 'nama')).toBe(document);
-    for (let index = 0; index < 11; index += 1) {
-      const added = addField(document, 'tamu');
-      expect(added).not.toBeNull();
-      if (!added) return;
-      document = added.document;
-    }
-    expect(document.collections[0]?.fields).toHaveLength(12);
-    expect(addField(document, 'tamu')).toBeNull();
-    const firstKey = document.collections[0]?.fields[0]?.key;
-    const secondKey = document.collections[0]?.fields[1]?.key;
-    if (!firstKey || !secondKey) return;
-    const moved = moveField(document, 'tamu', secondKey, 'up');
-    expect(moved.collections[0]?.fields[0]?.key).toBe(secondKey);
-    expect(moveField(moved, 'tamu', secondKey, 'up')).toBe(moved);
-    const deleted = deleteField(document, 'tamu', firstKey);
-    expect(deleted.collections[0]?.fields).toHaveLength(11);
-  });
+    const records = insertOrThrow(doc, {
+      type: 'records',
+      pageId,
+      collectionKey: collection.key,
+    });
+    doc = records.document;
+    const recordsId = records.affectedIds[0]!;
+    const form = insertOrThrow(doc, { type: 'form', pageId, collectionKey: collection.key });
+    doc = form.document;
 
-  it('reports dangling references and blocks publish validation', () => {
-    let document = createEmptyDocument();
-    const pageId = document.pages[0]!.id;
-    const records = addBlock(document, pageId, 'records');
-    expect(records).not.toBeNull();
-    if (!records) return;
-    document = records.document;
-    const collection = document.collections[0];
-    expect(collection?.publicRead).toBe(true);
-    expect(validateForPublish(document).ok).toBe(true);
+    expect(countCollectionReferences(doc, collection.key)).toBe(2);
+    expect(validateForPublish(doc).ok).toBe(true);
 
-    const privateDoc = updateCollection(document, collection!.key, { publicRead: false });
+    const privateDoc = updateCollectionCommand(doc, collection.key, { publicRead: false });
     const notPublic = validateForPublish(privateDoc);
     expect(notPublic.ok).toBe(false);
     if (!notPublic.ok) {
       expect(notPublic.issues.some((issue) => issue.code === 'collection_not_public')).toBe(true);
     }
 
-    const addedField = addField(document, collection!.key);
-    if (!addedField) throw new Error('expected field');
-    document = addedField.document;
-    const firstFieldKey = collection!.fields[0]!.key;
-    const removedField = deleteField(document, collection!.key, firstFieldKey);
-    expect(removedField.collections[0]?.fields).toHaveLength(1);
-    expect(countFieldReferences(removedField, collection!.key, firstFieldKey)).toBe(1);
-    const missingColumn = validateForPublish(removedField);
+    const firstFieldKey = collection.fields[0]!.key;
+    expect(countFieldReferences(doc, collection, firstFieldKey)).toBeGreaterThan(0);
+    const withoutField = deleteFieldCommand(doc, collection.key, firstFieldKey);
+    const missingColumn = validateForPublish(withoutField);
     expect(missingColumn.ok).toBe(false);
     if (!missingColumn.ok) {
-      const issue = missingColumn.issues.find((candidate) => candidate.code === 'missing_column');
-      expect(issue).toBeDefined();
-      expect(issue?.pageId).toBe(pageId);
-      expect(issue?.blockId).toBe(records.blockId);
+      const columnIssue = missingColumn.issues.find((issue) => issue.code === 'missing_column');
+      expect(columnIssue).toBeDefined();
+      expect(columnIssue?.nodeId).toBe(recordsId);
+      expect(columnIssue?.pageId).toBe(pageId);
     }
 
-    const form = addBlock(removedField, pageId, 'form');
-    if (!form) throw new Error('expected form');
-    const withForm = form.document;
-    expect(countCollectionReferences(withForm, collection!.key)).toBe(2);
-    const missingCollection = deleteCollection(withForm, collection!.key);
-    expect(countCollectionReferences(missingCollection, collection!.key)).toBe(2);
-    const invalid = validateForPublish(missingCollection);
-    expect(invalid.ok).toBe(false);
-    if (!invalid.ok) {
+    const withoutCollection = deleteCollectionCommand(doc, collection.key);
+    expect(countCollectionReferences(withoutCollection, collection.key)).toBe(2);
+    const missingCollection = validateForPublish(withoutCollection);
+    expect(missingCollection.ok).toBe(false);
+    if (!missingCollection.ok) {
       expect(
-        invalid.issues.filter((issue) => issue.code === 'missing_collection'),
+        missingCollection.issues.filter((issue) => issue.code === 'missing_collection'),
       ).toHaveLength(2);
-      expect(invalid.issues.every((issue) => issue.pageId === pageId)).toBe(true);
+      expect(missingCollection.issues.every((issue) => issue.pageId === pageId)).toBe(true);
     }
   });
 
-  it('reports missing link targets and self-links per page and block', () => {
-    let document = createEmptyDocument();
-    const pageId = document.pages[0]!.id;
-    const link = addBlock(document, pageId, 'link');
-    if (!link) throw new Error('expected link');
-    document = link.document;
+  it('reports missing link targets and self-links per page and node', () => {
+    let doc = createEmptyDocumentV2();
+    const pageId = doc.pages[0]!.id;
+    const inserted = insertOrThrow(doc, { type: 'link', pageId });
+    doc = inserted.document;
+    const linkId = inserted.affectedIds[0]!;
 
-    const selfLinkDoc = updateBlock(document, pageId, link.blockId, (block) =>
-      block.type === 'link'
-        ? { ...block, target: { type: 'page', pageId } }
-        : block,
-    );
-    const selfCheck = validateForPublish(selfLinkDoc);
+    const selfDoc = updateNodePropsCommand(doc, pageId, [linkId], {
+      target: { type: 'page', pageId },
+    });
+    const selfCheck = validateForPublish(selfDoc);
     expect(selfCheck.ok).toBe(false);
     if (!selfCheck.ok) {
       expect(selfCheck.issues[0]?.code).toBe('self_link');
-      expect(selfCheck.issues[0]?.blockId).toBe(link.blockId);
+      expect(selfCheck.issues[0]?.nodeId).toBe(linkId);
       expect(selfCheck.issues[0]?.pageId).toBe(pageId);
     }
 
-    const missingTargetDoc = updateBlock(document, pageId, link.blockId, (block) =>
-      block.type === 'link'
-        ? { ...block, target: { type: 'page', pageId: crypto.randomUUID() } }
-        : block,
-    );
-    const missingCheck = validateForPublish(missingTargetDoc);
+    const missingDoc = updateNodePropsCommand(doc, pageId, [linkId], {
+      target: { type: 'page', pageId: crypto.randomUUID() },
+    });
+    const missingCheck = validateForPublish(missingDoc);
     expect(missingCheck.ok).toBe(false);
     if (!missingCheck.ok) {
       expect(missingCheck.issues[0]?.code).toBe('missing_link_target');
+      expect(missingCheck.issues[0]?.nodeId).toBe(linkId);
     }
-  });
-
-  it('edits field labels, required flag, help text and select options', () => {
-    let document = createEmptyDocument();
-    document = {
-      ...document,
-      collections: [
-        {
-          key: 'tamu',
-          name: 'Tamu',
-          publicRead: false,
-          fields: [createField('select', { key: 'hadir', label: 'Hadir', options: ['Ya', 'Tidak'] })],
-        },
-      ],
-    };
-    const updated = updateField(document, 'tamu', 'hadir', (field) => ({
-      ...field,
-      label: 'Kehadiran',
-      required: false,
-      help: 'Pilih salah satu',
-    }));
-    const field = updated.collections[0]?.fields[0];
-    expect(field?.label).toBe('Kehadiran');
-    expect(field?.required).toBe(false);
-    expect(field?.help).toBe('Pilih salah satu');
-    expect(field?.options).toEqual(['Ya', 'Tidak']);
   });
 });

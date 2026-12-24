@@ -6,7 +6,7 @@ import {
   MAX_PAGES,
 } from './document';
 import type {
-  AppDocumentV1,
+  AppDocumentV2,
   Block,
   BlockType,
   Collection,
@@ -14,6 +14,7 @@ import type {
   FieldType,
   Page,
 } from './document';
+import { createEmptyDocumentV2 } from '@/modules/canvas/factories';
 
 export const DEFAULT_APP_NAME = 'Aplikasi baru';
 export const DEFAULT_PAGE_TITLE = 'Halaman 1';
@@ -251,18 +252,20 @@ export function createBlock(
   return { block: { id, type: 'divider' }, collections };
 }
 
-export function createEmptyDocument(): AppDocumentV1 {
+export function createEmptyDocument(): AppDocumentV2 {
+  const document = createEmptyDocumentV2();
+  if (document.pages.some((page) => page.path === '')) return document;
   return {
-    schemaVersion: 1,
-    theme: 'lacquer',
-    collections: [],
-    pages: [createPage()],
+    ...document,
+    pages: document.pages.map((page, index) =>
+      index === 0 ? { ...page, path: '' } : page,
+    ),
   };
 }
 
 export interface EmptyAppDraft {
   name: string;
-  document: AppDocumentV1;
+  document: AppDocumentV2;
 }
 
 export function createEmptyApp(): EmptyAppDraft {

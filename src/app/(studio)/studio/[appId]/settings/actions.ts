@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { actionFail, type ActionResult } from '@/lib/errors';
-import type { AppDocumentV1 } from '@/modules/apps/document';
+import type { AppDocumentV2 } from '@/modules/apps/document';
 import { getCurrentUser } from '@/modules/accounts/server/session';
 import type { AppTheme } from '@/modules/accounts/theme';
 import { deleteApp, renameApp, setAppTheme } from '@/modules/apps/server/apps';
@@ -23,17 +23,25 @@ export async function renameAppAction(
 }
 
 export async function setAppThemeAction(
-  _previous: ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV1 }> | null,
+  _previous: ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV2 }> | null,
   formData: FormData,
-): Promise<ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV1 }>> {
+): Promise<ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV2 }>> {
   const user = await getCurrentUser();
   if (!user) return actionFail('UNAUTHENTICATED');
   const rawAppId = formData.get('appId');
   const rawTheme = formData.get('theme');
+  const rawExpectedRevision = formData.get('expectedRevision');
+  const expectedRevision =
+    typeof rawExpectedRevision === 'string' && rawExpectedRevision.trim().length > 0
+      ? Number(rawExpectedRevision)
+      : undefined;
   return setAppTheme(
     user.id,
     typeof rawAppId === 'string' ? rawAppId : '',
     typeof rawTheme === 'string' ? rawTheme : '',
+    expectedRevision !== undefined && Number.isInteger(expectedRevision) && expectedRevision >= 1
+      ? expectedRevision
+      : undefined,
   );
 }
 

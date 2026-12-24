@@ -24,7 +24,18 @@ const legacyPackages = [
 
 const serverOnlyPatterns = [
   {
-    group: ['@/db/**', '@/db', '**/db/**', '**/modules/*/server/**', 'next/headers', 'postgres', 'better-auth', 'better-auth/**'],
+    group: [
+      '@/db/**',
+      '@/db',
+      '**/db/**',
+      '**/modules/*/server/**',
+      'next/headers',
+      'postgres',
+      'better-auth',
+      'better-auth/**',
+      '@/modules/accounts/auth',
+      '@/lib/logger',
+    ],
     message: 'Client components and shared UI must not import database, auth, or server modules.',
   },
 ];

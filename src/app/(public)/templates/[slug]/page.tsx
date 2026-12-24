@@ -1,10 +1,16 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { TemplateDemo } from '@/components/templates/TemplateDemo.client';
+import { TemplateLiveDemo } from '@/components/public/LazyTemplateLiveDemo.client';
+import {
+  getTemplateFieldCount,
+  getTemplateRecordsByNode,
+  getTemplateV2Document,
+} from '@/components/public/template-document';
 import { Link } from '@/components/ui/Link';
 import { ArrowLeftIcon } from '@/components/ui/icons';
 import { copy, interpolate } from '@/lib/copy';
 import { publicPageMetadata } from '@/lib/seo';
+import { getCurrentUser } from '@/modules/accounts/server/session';
 import { getTemplate } from '@/modules/templates/catalog';
 import styles from '../templates.module.css';
 
@@ -18,7 +24,7 @@ export async function generateMetadata({ params }: TemplatePageProps): Promise<M
   const { slug } = await params;
   const template = getTemplate(slug);
   if (!template) {
-    return { title: copy.templates.metaTitle, robots: { index: false, follow: false } };
+    return { title: { absolute: copy.templates.metaTitle }, robots: { index: false, follow: false } };
   }
   return publicPageMetadata({
     path: `/templates/${template.slug}`,
@@ -34,26 +40,26 @@ export default async function TemplateDetailPage({ params }: TemplatePageProps) 
     notFound();
   }
 
-  const fieldCount = template.document.collections.reduce(
-    (sum, collection) => sum + collection.fields.length,
-    0,
-  );
+  const user = await getCurrentUser();
+  const fieldCount = getTemplateFieldCount(template);
   const blockCount = template.document.pages.reduce((sum, page) => sum + page.blocks.length, 0);
   const recordCount = Object.values(template.demoRecords).reduce((sum, rows) => sum + rows.length, 0);
-  const nextPath = `/studio/new?template=${template.slug}`;
-  const ctaHref = `/login?next=${encodeURIComponent(nextPath)}`;
+  const nextPath = `/studio/new?template=${encodeURIComponent(template.slug)}`;
+  const ctaHref = user ? nextPath : `/login?next=${encodeURIComponent(nextPath)}`;
+  const document = getTemplateV2Document(template);
+  const recordsByNode = getTemplateRecordsByNode(template);
 
   return (
     <article className={styles.detail}>
       <div className={styles.detailTop}>
         <Link href="/templates" variant="subtle" className={styles.backLink}>
-          <ArrowLeftIcon />
+          <ArrowLeftIcon size={16} aria-hidden="true" />
           <span>{copy.templates.detailBack}</span>
         </Link>
       </div>
 
       <header className={styles.detailHeader}>
-        <p className={styles.meta}>{template.category}</p>
+        <p className={styles.category}>{template.category}</p>
         <h1 className={styles.pageTitle}>{template.name}</h1>
         <p className={styles.lead}>{template.description}</p>
         <ul className={styles.factList}>
@@ -86,7 +92,7 @@ export default async function TemplateDetailPage({ params }: TemplatePageProps) 
           <div className={styles.demoBar}>
             <span className={styles.demoLabel}>{copy.templates.demoLabel}</span>
           </div>
-          <TemplateDemo template={template} />
+          <TemplateLiveDemo document={document} recordsByNode={recordsByNode} />
         </div>
       </section>
 
@@ -94,7 +100,9 @@ export default async function TemplateDetailPage({ params }: TemplatePageProps) 
         <h2 id="template-cta-title" className={styles.sectionTitle}>
           {copy.templates.detailCtaTitle}
         </h2>
-        <p className={styles.lead}>{copy.templates.detailCtaBody}</p>
+        <p className={styles.lead}>
+          {user ? copy.newApp.templateHelp : copy.templates.detailCtaBody}
+        </p>
         <div className={styles.ctaRow}>
           <Link href={ctaHref} variant="cta">
             {copy.templates.useTemplate}

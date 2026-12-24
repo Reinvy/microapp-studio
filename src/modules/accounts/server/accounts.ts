@@ -5,7 +5,7 @@ import { actionFail, actionOk, type ActionResult } from '@/lib/errors';
 import { copy } from '@/lib/copy';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
-import { parseStudioTheme, type StudioTheme } from '../theme';
+import { DEFAULT_STUDIO_THEME, STUDIO_THEMES, parseStudioTheme, type StudioTheme } from '../theme';
 
 function logUnexpected(action: string, error: unknown): void {
   getLogger().error({ err: sanitizeError(error), action }, 'account service failed');
@@ -37,7 +37,10 @@ export async function setStudioThemePreference(
   ownerId: string,
   rawTheme: string,
 ): Promise<ActionResult<{ theme: StudioTheme }>> {
-  const theme = parseStudioTheme(rawTheme);
+  const theme =
+    typeof rawTheme === 'string' && (STUDIO_THEMES as readonly string[]).includes(rawTheme)
+      ? parseStudioTheme(rawTheme)
+      : null;
   if (!theme) {
     return actionFail('VALIDATION', { theme: copy.validation.document.invalidValue });
   }
@@ -63,10 +66,10 @@ export async function loadStudioThemePreference(ownerId: string): Promise<Studio
       .where(eq(user.id, ownerId))
       .limit(1);
     const row = rows[0];
-    return row ? (parseStudioTheme(row.studioTheme) ?? 'system') : 'system';
+    return row ? (parseStudioTheme(row.studioTheme) ?? DEFAULT_STUDIO_THEME) : DEFAULT_STUDIO_THEME;
   } catch (error) {
     logUnexpected('load-studio-theme', error);
-    return 'system';
+    return DEFAULT_STUDIO_THEME;
   }
 }
 

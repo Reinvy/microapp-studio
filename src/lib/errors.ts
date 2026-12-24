@@ -13,10 +13,21 @@ export const ACTION_ERROR_CODES = [
 
 export type ActionErrorCode = (typeof ACTION_ERROR_CODES)[number];
 
+export interface ActionIssueItem {
+  code: string;
+  message: string;
+  path?: string;
+  fieldPath?: string;
+  pageId?: string;
+  nodeId?: string;
+  blockId?: string;
+}
+
 export interface ActionFailure {
   ok: false;
   code: ActionErrorCode;
   fieldErrors?: Record<string, string>;
+  issues?: ActionIssueItem[];
 }
 
 export type ActionResult<T> = { ok: true; data: T } | ActionFailure;
@@ -28,6 +39,12 @@ export function actionOk<T>(data: T): ActionResult<T> {
 export function actionFail(
   code: ActionErrorCode,
   fieldErrors?: Record<string, string>,
+  issues?: readonly ActionIssueItem[],
 ): ActionFailure {
-  return fieldErrors ? { ok: false, code, fieldErrors } : { ok: false, code };
+  return {
+    ok: false,
+    code,
+    ...(fieldErrors ? { fieldErrors } : {}),
+    ...(issues && issues.length > 0 ? { issues: [...issues] } : {}),
+  };
 }

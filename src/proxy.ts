@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-request-id', requestId);
   requestHeaders.set('x-request-start', String(Date.now()));
 
-  const csp = buildCsp(nonce);
+  const csp = buildCsp(nonce, { development: process.env.NODE_ENV === 'development' });
   requestHeaders.set('Content-Security-Policy', csp);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });

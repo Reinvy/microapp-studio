@@ -1,3 +1,6 @@
+> **ARSIP HISTORIS v4.0.0 — BUKAN BUKTI UNTUK v5.**
+> Dokumen di bawah ini mencatat verifikasi pada tag `v4.0.0` (commit `71608fe`, 2026-12-17) untuk spesifikasi v4 (tanpa kanvas bebas, default tema Studio `system`, public Lacquer). Sebagian skor/klaimnya telah dikoreksi oleh audit menyeluruh menjelang v5 (lihat [AUDIT-V5.md](AUDIT-V5.md)): misalnya P0 kebocoran rekaman privat ke payload RSC, bypass rate limit magic link via endpoint HTTP Better Auth, variabel CSS tak terdefinisi, nama font Geist yang salah, preview 390 px tidak responsif, CTA template untuk user login, dan tombol hapus yang aktif sebelum cocok. Hasil gate untuk kode v5 dicatat di bagian **Bukti Verifikasi v5** yang diisi hanya setelah gate benar-benar dijalankan.
+
 # UI Audit Log — MicroApp Studio v4
 
 Semua screenshot disimpan di `.impeccable/review/` (diabaikan git). Tanggal audit memakai waktu lokal host.

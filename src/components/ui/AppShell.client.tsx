@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { copy } from '@/lib/copy';
 import { IconButton } from './Button';
@@ -14,11 +14,31 @@ export interface AppShellProps {
   drawerTitle: string;
   topbar?: ReactNode;
   children: ReactNode;
+  mainElement?: boolean;
   className?: string;
 }
 
-export function AppShell({ sidebar, drawerTitle, topbar, children, className }: AppShellProps) {
+export function AppShell({
+  sidebar,
+  drawerTitle,
+  topbar,
+  children,
+  mainElement = false,
+  className,
+}: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setDrawerOpen(false);
+    };
+    query.addEventListener('change', handleChange);
+    return () => query.removeEventListener('change', handleChange);
+  }, []);
+
+  const MainTag = mainElement ? 'main' : 'div';
 
   return (
     <div className={cx(styles.appShell, className)}>
@@ -34,11 +54,13 @@ export function AppShell({ sidebar, drawerTitle, topbar, children, className }: 
             <MenuIcon />
           </IconButton>
         </header>
-        <main className={styles.shellMain}>{children}</main>
+        <MainTag className={styles.shellMain}>{children}</MainTag>
       </div>
-      <Sheet side="left" open={drawerOpen} onClose={() => setDrawerOpen(false)} title={drawerTitle}>
-        {sidebar}
-      </Sheet>
+      {drawerOpen ? (
+        <Sheet side="left" open onClose={() => setDrawerOpen(false)} title={drawerTitle}>
+          {sidebar}
+        </Sheet>
+      ) : null}
     </div>
   );
 }

@@ -1,0 +1,340 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-16) var(--space-20);
+  padding: var(--space-16);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-12);
+}
+
+.searchWrap {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 200px;
+}
+
+.filterWrap,
+.sortWrap,
+.viewWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.controlLabel,
+.fieldLabelText {
+  font-size: var(--text-14);
+  font-weight: 500;
+  line-height: var(--leading-20);
+  color: var(--color-fg);
+}
+
+.inputWithIcon {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.inputWithIcon input {
+  padding-left: var(--space-32);
+}
+
+.searchIcon {
+  position: absolute;
+  left: var(--space-12);
+  display: inline-flex;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listViewGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-20);
+}
+
+.listViewList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--card-bg);
+  border: var(--border-width) solid var(--color-fg);
+  border-radius: var(--card-radius);
+  box-shadow: 4px 4px 0 var(--color-paper-deep);
+  transition:
+    transform var(--duration-control) var(--ease-standard),
+    box-shadow var(--duration-control) var(--ease-standard);
+}
+
+.card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 var(--color-primary);
+}
+
+.listViewList .card {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.listViewList .thumbClip {
+  width: 220px;
+  flex: none;
+  border-right: var(--border-width) solid var(--color-border);
+  border-bottom: 0;
+}
+
+.thumbClip {
+  height: 152px;
+  overflow: hidden;
+  background: var(--color-blush);
+  border-bottom: var(--border-width) solid var(--color-fg);
+  flex: none;
+}
+
+.thumbTheme {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.thumbChrome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  height: 28px;
+  padding: 0 var(--space-12);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.thumbDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.thumbAccentPill {
+  width: 44px;
+  height: 10px;
+  margin-left: auto;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+}
+
+.thumbBody {
+  display: grid;
+  grid-template-columns: 5fr 4fr;
+  gap: var(--space-16);
+  flex: 1;
+  padding: var(--space-16);
+}
+
+.thumbTextCol,
+.thumbFormCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.thumbHeading {
+  width: 80%;
+  height: 14px;
+  border-radius: var(--radius-2);
+  background: var(--color-fg);
+  opacity: 0.8;
+}
+
+.thumbLine {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-2);
+  background: var(--color-border-strong);
+  opacity: 0.55;
+}
+
+.thumbLineShort {
+  width: 65%;
+  height: 7px;
+  border-radius: var(--radius-2);
+  background: var(--color-border-strong);
+  opacity: 0.55;
+}
+
+.thumbButton {
+  width: 56px;
+  height: 20px;
+  margin-top: auto;
+  border-radius: var(--radius-4);
+  background: var(--color-primary);
+}
+
+.thumbInput {
+  width: 100%;
+  height: 24px;
+  border-radius: var(--radius-4);
+  background: var(--color-field);
+  border: var(--border-width) solid var(--color-border-strong);
+}
+
+.cardContent {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-16);
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.cardTitle {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-24);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.titleLink {
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  text-decoration: underline;
+}
+
+.themeName {
+  font-size: var(--text-13);
+  font-weight: 500;
+  line-height: var(--leading-20);
+  color: var(--color-muted);
+}
+
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-20);
+  color: var(--color-muted);
+}
+
+.urlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-6);
+  background: var(--color-bg);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.urlLabel {
+  font-size: var(--text-12);
+  color: var(--color-muted);
+}
+
+.urlCode {
+  font-family: var(--font-mono);
+  font-size: var(--text-13);
+  color: var(--color-fg);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: auto;
+  padding-top: var(--space-8);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.editorCta {
+  align-self: flex-start;
+  min-height: var(--target-min);
+  padding: 0 var(--space-16);
+  font-size: var(--text-14);
+}
+
+.secondaryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-12);
+}
+
+.smallLink {
+  min-height: var(--target-min);
+  font-size: var(--text-13);
+}
+
+@media (max-width: 767px) {
+  .listViewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .listViewList .card {
+    flex-direction: column;
+  }
+
+  .listViewList .thumbClip {
+    width: 100%;
+    border-right: 0;
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .toolbar {
+    padding: var(--space-12);
+  }
+
+  .filterWrap {
+    width: 100%;
+  }
+
+  .filterWrap > div {
+    width: 100%;
+  }
+
+  .filterWrap button {
+    flex: 1;
+  }
+
+  .editorCta {
+    width: 100%;
+  }
+}

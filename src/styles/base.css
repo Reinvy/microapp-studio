@@ -7,6 +7,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  background-color: var(--color-bg);
+  color-scheme: light;
 }
 
 html,
@@ -18,8 +20,10 @@ body {
 
 body {
   font-family: var(--font-sans);
-  font-size: var(--text-16);
-  line-height: var(--leading-24);
+  font-size: var(--text-14);
+  line-height: var(--leading-20);
+  color: var(--color-fg);
+  background-color: var(--color-bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -68,9 +72,16 @@ a {
   text-decoration-thickness: 1px;
 }
 
+:focus-visible,
 [data-theme] :focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
+}
+
+[data-theme='dark'] :focus-visible,
+[data-theme='lacquer'] :focus-visible,
+[data-theme='moss'] :focus-visible {
+  outline-color: var(--color-focus);
 }
 
 [data-theme] time,
@@ -78,21 +89,26 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-[data-theme] h1,
-[data-theme] h2,
-[data-theme] h3,
-[data-theme] p,
-[data-theme] ul,
-[data-theme] ol,
-[data-theme] dl,
-[data-theme] figure {
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+figure,
+fieldset {
   margin: 0;
+}
+
+fieldset {
+  min-inline-size: 0;
 }
 
 [data-theme] h1,
 [data-theme] h2,
 [data-theme] h3 {
-  font-weight: 400;
+  font-weight: 500;
   text-wrap: balance;
 }
 

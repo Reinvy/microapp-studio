@@ -15,6 +15,13 @@
       "when": 1797497278697,
       "tag": "0001_faulty_warbird",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798042084356,
+      "tag": "0002_v5_light_theme_nullable_record_version",
+      "breakpoints": true
     }
   ]
 }

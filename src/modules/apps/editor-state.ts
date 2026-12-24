@@ -1,41 +1,50 @@
-import type { AppDocumentV1 } from './document';
+import type { AppDocumentV2 } from './document';
+import { findNodeById } from '@/modules/canvas/tree';
 
-export const HISTORY_LIMIT = 50;
+export const HISTORY_LIMIT = 100;
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 export const MAX_SAVE_RETRIES = RETRY_DELAYS_MS.length;
+export const DEFAULT_COALESCE_WINDOW_MS = 700;
+const TRANSACTION_KEY = '__editor_transaction__';
 
 export type EditorSaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 export type EditorMode = 'edit' | 'preview';
-export type EditorDevice = 'phone' | 'desktop';
+export type EditorDevice = 'phone' | 'tablet' | 'desktop';
 
-export interface EditorSelection {
-  pageId: string;
-  blockId: string | null;
+export interface HistoryEntry {
+  document: AppDocumentV2;
+  name: string;
+  selectedNodeIds: string[];
+  editPageId: string;
+  label?: string;
+  coalesceKey?: string | null;
+  timestamp: number;
 }
 
 export interface EditorState {
-  appId: string;
-  document: AppDocumentV1;
+  document: AppDocumentV2;
   name: string;
+  savedDocument: AppDocumentV2;
   savedName: string;
+  serverRevision: number;
   slug: string | null;
   status: 'draft' | 'published';
-  serverRevision: number;
-  savedSnapshot: AppDocumentV1;
-  selection: EditorSelection;
+  history: HistoryEntry[];
+  future: HistoryEntry[];
+  activeCoalesceKey: string | null;
+  selectedNodeIds: string[];
+  primarySelectedId: string | null;
+  editPageId: string;
   mode: EditorMode;
   device: EditorDevice;
-  history: AppDocumentV1[];
-  future: AppDocumentV1[];
   saveStatus: EditorSaveStatus;
+  saveErrorMessage: string | null;
   retryAttempt: number;
-  conflict: boolean;
 }
 
 export interface CreateEditorStateOptions {
-  appId: string;
   name: string;
-  document: AppDocumentV1;
+  document: AppDocumentV2;
   serverRevision: number;
   slug: string | null;
   status: 'draft' | 'published';
@@ -43,222 +52,416 @@ export interface CreateEditorStateOptions {
   device?: EditorDevice;
 }
 
-export function resolveSelection(
-  document: AppDocumentV1,
-  selection: EditorSelection,
-): EditorSelection {
-  const page = document.pages.find((candidate) => candidate.id === selection.pageId);
-  if (!page) {
-    const firstPage = document.pages[0];
-    return {
-      pageId: firstPage?.id ?? selection.pageId,
-      blockId: null,
-    };
+function homePageId(document: AppDocumentV2, fallback?: string): string {
+  if (fallback && document.pages.some((page) => page.id === fallback)) return fallback;
+  return (
+    document.pages.find((page) => page.path === '')?.id ??
+    document.pages[0]?.id ??
+    ''
+  );
+}
+
+function sanitizeSelection(
+  document: AppDocumentV2,
+  pageId: string,
+  ids: readonly string[],
+  primaryId?: string | null,
+): { selectedNodeIds: string[]; primarySelectedId: string | null } {
+  const page = document.pages.find((candidate) => candidate.id === pageId);
+  if (!page) return { selectedNodeIds: [], primarySelectedId: null };
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    if (findNodeById(page.nodes, id)) {
+      seen.add(id);
+      unique.push(id);
+    }
   }
-  const blockId =
-    selection.blockId !== null &&
-    page.blocks.some((block) => block.id === selection.blockId)
-      ? selection.blockId
-      : null;
-  return { pageId: page.id, blockId };
+  const primary =
+    primaryId && unique.includes(primaryId)
+      ? primaryId
+      : (unique[unique.length - 1] ?? null);
+  return { selectedNodeIds: unique, primarySelectedId: primary };
 }
 
 export function createEditorState(options: CreateEditorStateOptions): EditorState {
-  const firstPageId = options.document.pages[0]?.id ?? '';
+  const editPageId = homePageId(options.document);
   return {
-    appId: options.appId,
     document: options.document,
     name: options.name,
+    savedDocument: options.document,
     savedName: options.name,
+    serverRevision: options.serverRevision,
     slug: options.slug,
     status: options.status,
-    serverRevision: options.serverRevision,
-    savedSnapshot: options.document,
-    selection: { pageId: firstPageId, blockId: null },
-    mode: options.mode ?? 'edit',
-    device: options.device ?? 'phone',
     history: [],
     future: [],
+    activeCoalesceKey: null,
+    selectedNodeIds: [],
+    primarySelectedId: null,
+    editPageId,
+    mode: options.mode ?? 'edit',
+    device: options.device ?? 'desktop',
     saveStatus: 'saved',
+    saveErrorMessage: null,
     retryAttempt: 0,
-    conflict: false,
   };
 }
 
 export type EditorAction =
-  | { type: 'apply-document'; document: AppDocumentV1; selection?: Partial<EditorSelection> }
-  | { type: 'select-page'; pageId: string }
-  | { type: 'select-block'; pageId: string; blockId: string | null }
-  | { type: 'navigate-preview'; pageId: string }
-  | { type: 'set-mode'; mode: EditorMode }
-  | { type: 'set-device'; device: EditorDevice }
-  | { type: 'set-name'; name: string }
-  | { type: 'rename-succeeded'; name: string }
+  | {
+      type: 'applyDocument';
+      document: AppDocumentV2;
+      name?: string;
+      label?: string;
+      coalesceKey?: string;
+      coalesceWindowMs?: number;
+      skipHistory?: boolean;
+      selectedNodeIds?: string[];
+      primarySelectedId?: string | null;
+      editPageId?: string;
+      now?: number;
+    }
+  | { type: 'beginTransaction'; label?: string; now?: number }
+  | { type: 'snapshotHistory'; label?: string; now?: number }
+  | { type: 'endTransaction' }
+  | { type: 'cancelTransaction' }
+  | { type: 'rename'; name: string; coalesceWindowMs?: number; now?: number }
+  | { type: 'setSelection'; nodeIds: readonly string[]; primaryId?: string | null; pageId?: string }
+  | { type: 'setEditPage'; pageId: string }
+  | { type: 'setMode'; mode: EditorMode }
+  | { type: 'setDevice'; device: EditorDevice }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'save-start' }
-  | { type: 'save-success'; revision: number; snapshot: AppDocumentV1 }
-  | { type: 'save-conflict' }
-  | { type: 'save-retry'; attempt: number }
-  | { type: 'save-final-error' }
-  | { type: 'save-manual-retry' }
-  | { type: 'load-document';
-      document: AppDocumentV1;
+  | { type: 'saveStarted' }
+  | {
+      type: 'saveSucceeded';
+      revision: number;
+      document: AppDocumentV2;
       name: string;
-      serverRevision: number;
-      slug: string | null;
-      status: 'draft' | 'published';
     }
-  | { type: 'publish-succeeded'; slug: string };
+  | { type: 'saveFailed'; message?: string | null; conflict?: boolean }
+  | { type: 'saveRetryScheduled'; message?: string | null }
+  | { type: 'replaceFromServer'; document: AppDocumentV2; name: string; revision: number; slug?: string | null; status?: 'draft' | 'published' }
+  | { type: 'publishSucceeded'; slug: string };
 
-function statusForDocument(state: EditorState, document: AppDocumentV1): EditorSaveStatus {
-  if (state.conflict) return 'conflict';
-  return document === state.savedSnapshot ? 'saved' : 'dirty';
+export function isDirty(state: EditorState): boolean {
+  return state.document !== state.savedDocument || state.name !== state.savedName;
+}
+
+export function canUndo(state: EditorState): boolean {
+  return state.history.length > 0;
+}
+
+export function canRedo(state: EditorState): boolean {
+  return state.future.length > 0;
+}
+
+function statusAfterDocumentChange(
+  state: EditorState,
+  document: AppDocumentV2,
+  name: string,
+): EditorSaveStatus {
+  if (state.saveStatus === 'conflict') return 'conflict';
+  return document !== state.savedDocument || name !== state.savedName ? 'dirty' : 'saved';
+}
+
+function snapshotOf(
+  state: EditorState,
+  extra: { label?: string; coalesceKey?: string | null; timestamp?: number } = {},
+): HistoryEntry {
+  return {
+    document: state.document,
+    name: state.name,
+    selectedNodeIds: [...state.selectedNodeIds],
+    editPageId: state.editPageId,
+    ...(extra.label !== undefined ? { label: extra.label } : {}),
+    ...(extra.coalesceKey !== undefined ? { coalesceKey: extra.coalesceKey } : {}),
+    timestamp: extra.timestamp ?? Date.now(),
+  };
+}
+
+function restoreEntry(
+  state: EditorState,
+  entry: HistoryEntry,
+  oppositeStack: HistoryEntry[],
+): EditorState {
+  const nextEditPageId = homePageId(entry.document, entry.editPageId);
+  const sel = sanitizeSelection(entry.document, nextEditPageId, entry.selectedNodeIds);
+  return {
+    ...state,
+    document: entry.document,
+    name: entry.name,
+    editPageId: nextEditPageId,
+    selectedNodeIds: sel.selectedNodeIds,
+    primarySelectedId: sel.primarySelectedId,
+    future: oppositeStack,
+    activeCoalesceKey: null,
+    saveStatus: statusAfterDocumentChange(state, entry.document, entry.name),
+    saveErrorMessage: null,
+  };
 }
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
-    case 'apply-document': {
-      const selection = action.selection
-        ? resolveSelection(action.document, { ...state.selection, ...action.selection })
-        : resolveSelection(action.document, state.selection);
-      if (action.document === state.document) {
-        return { ...state, selection };
+    case 'applyDocument': {
+      const nextDocument = action.document;
+      const nextName = action.name !== undefined ? action.name : state.name;
+      const editPageId = homePageId(nextDocument, action.editPageId ?? state.editPageId);
+      const sel =
+        action.selectedNodeIds !== undefined || action.primarySelectedId !== undefined
+          ? sanitizeSelection(
+              nextDocument,
+              editPageId,
+              action.selectedNodeIds ?? state.selectedNodeIds,
+              action.primarySelectedId,
+            )
+          : sanitizeSelection(nextDocument, editPageId, state.selectedNodeIds, state.primarySelectedId);
+
+      const docChanged = nextDocument !== state.document;
+      const nameChanged = nextName !== state.name;
+      if (!docChanged && !nameChanged) {
+        const selectionChanged =
+          sel.selectedNodeIds.join('|') !== state.selectedNodeIds.join('|') ||
+          sel.primarySelectedId !== state.primarySelectedId ||
+          editPageId !== state.editPageId;
+        if (!selectionChanged) return state;
+        return {
+          ...state,
+          editPageId,
+          selectedNodeIds: sel.selectedNodeIds,
+          primarySelectedId: sel.primarySelectedId,
+        };
       }
+
+      const now = action.now ?? Date.now();
+      const windowMs = action.coalesceWindowMs ?? DEFAULT_COALESCE_WINDOW_MS;
+      const top = state.history[state.history.length - 1];
+      const coalesceBurst =
+        !action.skipHistory &&
+        !state.activeCoalesceKey &&
+        Boolean(action.coalesceKey) &&
+        top !== undefined &&
+        top.coalesceKey === action.coalesceKey &&
+        now - top.timestamp <= windowMs;
+
+      let history = state.history;
+      if (!action.skipHistory && !state.activeCoalesceKey && !coalesceBurst) {
+        history = [
+          ...state.history,
+          snapshotOf(state, {
+            ...(action.label !== undefined ? { label: action.label } : {}),
+            coalesceKey: action.coalesceKey ?? null,
+            timestamp: now,
+          }),
+        ].slice(-HISTORY_LIMIT);
+      }
+
       return {
         ...state,
-        document: action.document,
-        selection,
-        history: [...state.history, state.document].slice(-HISTORY_LIMIT),
+        document: nextDocument,
+        name: nextName,
+        editPageId,
+        selectedNodeIds: sel.selectedNodeIds,
+        primarySelectedId: sel.primarySelectedId,
+        history,
         future: [],
-        saveStatus: statusForDocument(state, action.document),
+        saveStatus: statusAfterDocumentChange(state, nextDocument, nextName),
+        saveErrorMessage: null,
         retryAttempt: 0,
       };
     }
 
-    case 'select-page': {
+    case 'rename': {
+      return editorReducer(state, {
+        type: 'applyDocument',
+        document: state.document,
+        name: action.name,
+        coalesceKey: 'app-name',
+        ...(action.coalesceWindowMs !== undefined
+          ? { coalesceWindowMs: action.coalesceWindowMs }
+          : {}),
+        ...(action.now !== undefined ? { now: action.now } : {}),
+      });
+    }
+
+    case 'beginTransaction':
+    case 'snapshotHistory': {
+      if (state.activeCoalesceKey) return state;
       return {
         ...state,
-        selection: resolveSelection(state.document, { pageId: action.pageId, blockId: null }),
+        history: [
+          ...state.history,
+          snapshotOf(state, {
+            ...(action.label !== undefined ? { label: action.label } : {}),
+            coalesceKey: null,
+            timestamp: action.now ?? Date.now(),
+          }),
+        ].slice(-HISTORY_LIMIT),
+        future: [],
+        activeCoalesceKey: action.type === 'beginTransaction' ? TRANSACTION_KEY : null,
       };
     }
 
-    case 'select-block': {
+    case 'endTransaction': {
+      if (!state.activeCoalesceKey) return state;
+      return { ...state, activeCoalesceKey: null };
+    }
+
+    case 'cancelTransaction': {
+      if (!state.activeCoalesceKey) return state;
+      const previous = state.history[state.history.length - 1];
+      if (!previous) return { ...state, activeCoalesceKey: null };
+      const restored = restoreEntry(state, previous, state.future);
       return {
-        ...state,
-        selection: resolveSelection(state.document, {
-          pageId: action.pageId,
-          blockId: action.blockId,
-        }),
+        ...restored,
+        history: state.history.slice(0, -1),
       };
     }
 
-    case 'navigate-preview': {
+    case 'setSelection': {
+      const pageId = homePageId(state.document, action.pageId ?? state.editPageId);
+      const sel = sanitizeSelection(
+        state.document,
+        pageId,
+        action.nodeIds,
+        action.primaryId !== undefined ? action.primaryId : undefined,
+      );
+      const sameIds =
+        sel.selectedNodeIds.join('|') === state.selectedNodeIds.join('|') &&
+        sel.primarySelectedId === state.primarySelectedId &&
+        pageId === state.editPageId;
+      if (sameIds && !state.activeCoalesceKey) return state;
       return {
         ...state,
-        selection: resolveSelection(state.document, { pageId: action.pageId, blockId: null }),
+        editPageId: pageId,
+        selectedNodeIds: sel.selectedNodeIds,
+        primarySelectedId: sel.primarySelectedId,
+        activeCoalesceKey: null,
       };
     }
 
-    case 'set-mode':
-      return { ...state, mode: action.mode };
+    case 'setEditPage': {
+      if (action.pageId === state.editPageId) return state;
+      if (!state.document.pages.some((page) => page.id === action.pageId)) return state;
+      return {
+        ...state,
+        editPageId: action.pageId,
+        selectedNodeIds: [],
+        primarySelectedId: null,
+        activeCoalesceKey: null,
+      };
+    }
 
-    case 'set-device':
+    case 'setMode': {
+      if (state.mode === action.mode) return state;
+      return { ...state, mode: action.mode, activeCoalesceKey: null };
+    }
+
+    case 'setDevice': {
+      if (state.device === action.device) return state;
       return { ...state, device: action.device };
-
-    case 'set-name':
-      return { ...state, name: action.name };
-
-    case 'rename-succeeded':
-      return { ...state, name: action.name, savedName: action.name };
+    }
 
     case 'undo': {
+      if (state.activeCoalesceKey) {
+        return editorReducer(state, { type: 'cancelTransaction' });
+      }
       const previous = state.history[state.history.length - 1];
       if (!previous) return state;
-      const future = [state.document, ...state.future].slice(0, HISTORY_LIMIT);
+      const currentSnapshot = snapshotOf(state, {
+        ...(previous.label !== undefined ? { label: previous.label } : {}),
+        coalesceKey: null,
+        timestamp: previous.timestamp,
+      });
+      const future = [currentSnapshot, ...state.future].slice(0, HISTORY_LIMIT);
       return {
-        ...state,
-        document: previous,
+        ...restoreEntry(state, previous, future),
         history: state.history.slice(0, -1),
-        future,
-        selection: resolveSelection(previous, state.selection),
-        saveStatus: statusForDocument(state, previous),
-        retryAttempt: 0,
       };
     }
 
     case 'redo': {
       const next = state.future[0];
       if (!next) return state;
-      const history = [...state.history, state.document].slice(-HISTORY_LIMIT);
+      const currentSnapshot = snapshotOf(state, {
+        ...(next.label !== undefined ? { label: next.label } : {}),
+        coalesceKey: null,
+        timestamp: next.timestamp,
+      });
+      const history = [...state.history, currentSnapshot].slice(-HISTORY_LIMIT);
       return {
-        ...state,
-        document: next,
+        ...restoreEntry(state, next, state.future.slice(1)),
         history,
-        future: state.future.slice(1),
-        selection: resolveSelection(next, state.selection),
-        saveStatus: statusForDocument(state, next),
-        retryAttempt: 0,
       };
     }
 
-    case 'save-start': {
-      if (state.conflict) return state;
-      return { ...state, saveStatus: 'saving' };
+    case 'saveStarted': {
+      if (state.saveStatus === 'conflict') return state;
+      return { ...state, saveStatus: 'saving', saveErrorMessage: null };
     }
 
-    case 'save-success': {
+    case 'saveSucceeded': {
+      const stillDirty =
+        state.document !== action.document || state.name !== action.name;
       return {
         ...state,
+        savedDocument: action.document,
+        savedName: action.name,
         serverRevision: action.revision,
-        savedSnapshot: action.snapshot,
-        conflict: false,
+        saveStatus: state.saveStatus === 'conflict' ? 'conflict' : stillDirty ? 'dirty' : 'saved',
+        saveErrorMessage: state.saveStatus === 'conflict' ? state.saveErrorMessage : null,
         retryAttempt: 0,
-        saveStatus: state.document === action.snapshot ? 'saved' : 'dirty',
       };
     }
 
-    case 'save-conflict': {
-      return { ...state, saveStatus: 'conflict', conflict: true, retryAttempt: 0 };
+    case 'saveFailed': {
+      const conflict = Boolean(action.conflict);
+      return {
+        ...state,
+        saveStatus: conflict ? 'conflict' : 'error',
+        saveErrorMessage: action.message ?? state.saveErrorMessage,
+        retryAttempt: conflict ? 0 : state.retryAttempt,
+      };
     }
 
-    case 'save-retry': {
-      return { ...state, saveStatus: 'saving', retryAttempt: action.attempt, conflict: false };
+    case 'saveRetryScheduled': {
+      if (state.saveStatus === 'conflict') return state;
+      return {
+        ...state,
+        saveStatus: 'dirty',
+        saveErrorMessage: action.message ?? state.saveErrorMessage,
+        retryAttempt: state.retryAttempt + 1,
+      };
     }
 
-    case 'save-final-error': {
-      return { ...state, saveStatus: 'error', conflict: false };
-    }
-
-    case 'save-manual-retry': {
-      return { ...state, saveStatus: 'saving', retryAttempt: 0, conflict: false };
-    }
-
-    case 'publish-succeeded': {
-      return { ...state, slug: action.slug, status: 'published' };
-    }
-
-    case 'load-document': {
-      const firstPage = action.document.pages[0];
+    case 'replaceFromServer': {
+      const editPageId = homePageId(action.document);
       return {
         ...state,
         document: action.document,
         name: action.name,
+        savedDocument: action.document,
         savedName: action.name,
-        slug: action.slug,
-        status: action.status,
-        serverRevision: action.serverRevision,
-        savedSnapshot: action.document,
-        selection: {
-          pageId: firstPage?.id ?? state.selection.pageId,
-          blockId: null,
-        },
+        serverRevision: action.revision,
+        slug: action.slug !== undefined ? action.slug : state.slug,
+        status: action.status !== undefined ? action.status : state.status,
         history: [],
         future: [],
+        activeCoalesceKey: null,
+        selectedNodeIds: [],
+        primarySelectedId: null,
+        editPageId,
+        mode: 'edit',
         saveStatus: 'saved',
+        saveErrorMessage: null,
         retryAttempt: 0,
-        conflict: false,
       };
+    }
+
+    case 'publishSucceeded': {
+      return { ...state, slug: action.slug, status: 'published' };
     }
 
     default:

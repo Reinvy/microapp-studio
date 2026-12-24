@@ -7,11 +7,12 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export function Select({ className, invalid, ...props }: SelectProps) {
+  const isInvalid = Boolean(invalid || props['aria-invalid'] === true || props['aria-invalid'] === 'true');
   return (
     <select
       {...props}
-      aria-invalid={invalid ? true : props['aria-invalid']}
-      className={cx(styles.select, invalid && styles.controlInvalid, className)}
+      aria-invalid={props['aria-invalid'] ?? (invalid ? true : undefined)}
+      className={cx(styles.select, isInvalid && styles.controlInvalid, className)}
     />
   );
 }

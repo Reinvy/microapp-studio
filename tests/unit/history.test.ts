@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyDocument } from '@/modules/apps/factories';
-import { addBlock, addPage, updatePage } from '@/modules/apps/editor-ops';
+import type { AppDocumentV2 } from '@/modules/apps/document';
+import { createEmptyDocumentV2, createNode } from '@/modules/canvas/factories';
+import { updateNodePropsCommand } from '@/modules/canvas/commands';
 import {
+  DEFAULT_COALESCE_WINDOW_MS,
+  HISTORY_LIMIT,
+  MAX_SAVE_RETRIES,
+  RETRY_DELAYS_MS,
+  canRedo,
+  canUndo,
   createEditorState,
   editorReducer,
-  HISTORY_LIMIT,
-  RETRY_DELAYS_MS,
+  isDirty,
   type EditorState,
 } from '@/modules/apps/editor-state';
-import type { AppDocumentV1 } from '@/modules/apps/document';
 
-function makeState(document: AppDocumentV1 = createEmptyDocument()): EditorState {
+function makeDocument(): AppDocumentV2 {
+  const base = createEmptyDocumentV2();
+  return { ...base, pages: base.pages.map((p, i) => (i === 0 ? { ...p, path: '' } : p)) };
+}
+
+function makeState(document: AppDocumentV2 = makeDocument()): EditorState {
   return createEditorState({
-    appId: 'app-1',
     name: 'Aplikasi Uji',
     document,
     serverRevision: 1,
@@ -21,233 +30,267 @@ function makeState(document: AppDocumentV1 = createEmptyDocument()): EditorState
   });
 }
 
-function retitle(state: EditorState, title: string): EditorState {
-  const pageId = state.document.pages[0]?.id ?? '';
-  return editorReducer(state, {
-    type: 'apply-document',
-    document: updatePage(state.document, pageId, { title }),
-  });
+function firstNodeId(doc: AppDocumentV2): string {
+  const section = doc.pages[0]?.nodes[0];
+  const heading = section?.children[0];
+  if (!heading) throw new Error('expected starter heading');
+  return heading.id;
 }
 
-describe('editor history reducer', () => {
-  it('records document mutations and caps undo history at 50 entries', () => {
+function withHeading(state: EditorState, text: string): AppDocumentV2 {
+  const pageId = state.editPageId;
+  const id = firstNodeId(state.document);
+  return updateNodePropsCommand(state.document, pageId, [id], { text });
+}
+
+describe('editor V2 history reducer', () => {
+  it('coalesces typing bursts with the same key into one undo step and separates bursts by key or window', () => {
     let state = makeState();
-    const snapshots: AppDocumentV1[] = [state.document];
-    for (let index = 1; index <= 60; index += 1) {
-      state = retitle(state, `Judul ${index}`);
-      snapshots.push(state.document);
-    }
-
-    expect(HISTORY_LIMIT).toBe(50);
-    expect(state.history).toHaveLength(50);
+    const initial = state.document;
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'H'),
+      coalesceKey: 'heading-text',
+      now: 1_000,
+    });
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Ha'),
+      coalesceKey: 'heading-text',
+      now: 1_200,
+    });
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Halo'),
+      coalesceKey: 'heading-text',
+      now: 1_400,
+    });
+    expect(state.history).toHaveLength(1);
     expect(state.saveStatus).toBe('dirty');
 
-    for (let step = 0; step < 50; step += 1) {
-      state = editorReducer(state, { type: 'undo' });
-    }
-    expect(state.history).toHaveLength(0);
-    expect(state.document).toEqual(snapshots[10]);
-    expect(state.saveStatus).toBe('dirty');
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.document).toBe(initial);
+    state = editorReducer(state, { type: 'redo' });
+    expect(state.history).toHaveLength(1);
 
-    const oldest = state.document;
-    expect(editorReducer(state, { type: 'undo' })).toBe(state);
-    expect(state.document).toEqual(oldest);
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Halo dunia'),
+      coalesceKey: 'other-prop',
+      now: 1_500,
+    });
+    expect(state.history).toHaveLength(2);
+
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Halo dunia lanjut'),
+      coalesceKey: 'other-prop',
+      now: 1_500 + DEFAULT_COALESCE_WINDOW_MS + 10,
+    });
+    expect(state.history).toHaveLength(3);
   });
 
-  it('clears redo history when a new edit arrives after undo', () => {
+  it('caps discrete history at 100 entries and clears redo stack on new edits', () => {
     let state = makeState();
-    state = retitle(state, 'Satu');
-    state = retitle(state, 'Dua');
+    expect(HISTORY_LIMIT).toBe(100);
+    for (let i = 1; i <= 110; i += 1) {
+      state = editorReducer(state, {
+        type: 'applyDocument',
+        document: withHeading(state, `Judul ${i}`),
+      });
+    }
+    expect(state.history).toHaveLength(100);
+    expect(canUndo(state)).toBe(true);
+
     state = editorReducer(state, { type: 'undo' });
-    expect(state.future).toHaveLength(1);
-    state = retitle(state, 'Tiga');
+    expect(canRedo(state)).toBe(true);
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Cabang baru'),
+    });
     expect(state.future).toHaveLength(0);
-    expect(state.history.map((doc) => doc.pages[0]?.title)).toEqual(['Halaman 1', 'Satu']);
-    state = editorReducer(state, { type: 'redo' });
-    expect(state.document.pages[0]?.title).toBe('Tiga');
+    expect(canRedo(state)).toBe(false);
   });
 
-  it('restores saved state on undo back to the saved snapshot and marks redo dirty', () => {
+  it('supports gesture transactions with skipHistory updates as a single undo and cancelTransaction rollback', () => {
     let state = makeState();
-    const saved = state.document;
-    state = retitle(state, 'Baru');
-    expect(state.saveStatus).toBe('dirty');
+    const initial = state.document;
+    state = editorReducer(state, { type: 'beginTransaction', label: 'Geser' });
+    for (let step = 1; step <= 20; step += 1) {
+      state = editorReducer(state, {
+        type: 'applyDocument',
+        document: withHeading(state, `Geser ${step}`),
+        skipHistory: true,
+      });
+    }
+    expect(state.history).toHaveLength(1);
+    state = editorReducer(state, { type: 'endTransaction' });
+    expect(state.activeCoalesceKey).toBeNull();
     state = editorReducer(state, { type: 'undo' });
-    expect(state.document).toEqual(saved);
+    expect(state.document).toBe(initial);
+
+    state = editorReducer(state, { type: 'redo' });
+    const beforeSecondTx = state.document;
+    const historyBeforeSecondTx = state.history.length;
+    state = editorReducer(state, { type: 'beginTransaction' });
+    state = editorReducer(state, {
+      type: 'applyDocument',
+      document: withHeading(state, 'Dibatalkan'),
+      skipHistory: true,
+    });
+    state = editorReducer(state, { type: 'cancelTransaction' });
+    expect(state.document).toBe(beforeSecondTx);
+    expect(state.history).toHaveLength(historyBeforeSecondTx);
+  });
+
+  it('restores and filters selection across undo/redo without marking selection-only changes dirty', () => {
+    let state = makeState();
+    const pageId = state.editPageId;
+    const existingId = firstNodeId(state.document);
+    const extra = createNode('text');
+    const section = state.document.pages[0]!.nodes[0]!;
+    const insertedDoc: AppDocumentV2 = {
+      ...state.document,
+      pages: state.document.pages.map((page) =>
+        page.id === pageId
+          ? {
+              ...page,
+              nodes: page.nodes.map((n) =>
+                n.id === section.id ? { ...n, children: [...n.children, extra] } : n,
+              ),
+            }
+          : page,
+      ),
+    };
+
+    state = editorReducer(state, {
+      type: 'setSelection',
+      nodeIds: [existingId],
+      pageId,
+    });
     expect(state.saveStatus).toBe('saved');
-    state = editorReducer(state, { type: 'redo' });
-    expect(state.document.pages[0]?.title).toBe('Baru');
-    expect(state.saveStatus).toBe('dirty');
-  });
+    expect(isDirty(state)).toBe(false);
+    expect(state.history).toHaveLength(0);
 
-  it('clears selection when undo removes the selected block', () => {
-    let state = makeState();
-    const pageId = state.document.pages[0]?.id ?? '';
-    const first = addBlock(state.document, pageId, 'heading');
-    expect(first).not.toBeNull();
-    if (!first) return;
     state = editorReducer(state, {
-      type: 'apply-document',
-      document: first.document,
-      selection: { pageId, blockId: first.blockId },
+      type: 'applyDocument',
+      document: insertedDoc,
+      selectedNodeIds: [extra.id],
     });
-    state = editorReducer(state, { type: 'select-block', pageId, blockId: first.blockId });
-    expect(state.selection.blockId).toBe(first.blockId);
+    expect(state.selectedNodeIds).toEqual([extra.id]);
 
     state = editorReducer(state, { type: 'undo' });
-    expect(state.document.pages[0]?.blocks).toHaveLength(0);
-    expect(state.selection).toEqual({ pageId, blockId: null });
+    expect(state.selectedNodeIds).toEqual([existingId]);
 
-    state = editorReducer(state, { type: 'redo' });
-    expect(state.document.pages[0]?.blocks).toHaveLength(1);
-    expect(state.selection.blockId).toBeNull();
+    // A deleted node id is filtered out when an action explicitly supplies stale ids.
+    const deletedDoc = state.document;
+    void deletedDoc;
+    state = editorReducer(state, {
+      type: 'setSelection',
+      nodeIds: ['missing-node-id', existingId],
+      primaryId: 'missing-node-id',
+    });
+    expect(state.selectedNodeIds).toEqual([existingId]);
+    expect(state.primarySelectedId).toBe(existingId);
   });
 
-  it('keeps a still-existing block selected across undo of another edit', () => {
+  it('coalesces app name renames, tracks dirty separately, and saves sent snapshots safely while editing continues', () => {
     let state = makeState();
-    const pageId = state.document.pages[0]?.id ?? '';
-    const first = addBlock(state.document, pageId, 'heading');
-    if (!first) throw new Error('expected block');
-    state = editorReducer(state, {
-      type: 'apply-document',
-      document: first.document,
-      selection: { pageId, blockId: first.blockId },
-    });
-    const second = addBlock(state.document, pageId, 'text');
-    if (!second) throw new Error('expected block');
-    state = editorReducer(state, {
-      type: 'apply-document',
-      document: second.document,
-      selection: { pageId, blockId: second.blockId },
-    });
-    state = editorReducer(state, { type: 'select-block', pageId, blockId: first.blockId });
-    state = editorReducer(state, { type: 'undo' });
-    expect(state.document.pages[0]?.blocks).toHaveLength(1);
-    expect(state.selection).toEqual({ pageId, blockId: first.blockId });
-  });
+    state = editorReducer(state, { type: 'rename', name: 'Aplikasi', now: 100 });
+    state = editorReducer(state, { type: 'rename', name: 'Aplikasi Kita', now: 200 });
+    expect(state.history).toHaveLength(1);
+    expect(state.name).toBe('Aplikasi Kita');
+    expect(isDirty(state)).toBe(true);
 
-  it('falls back to the first page when undo removes the selected page', () => {
-    let state = makeState();
-    const firstPageId = state.document.pages[0]?.id ?? '';
-    const added = addPage(state.document);
-    if (!added) throw new Error('expected page');
-    const newPageId = added.pages[1]?.id ?? '';
-    state = editorReducer(state, {
-      type: 'apply-document',
-      document: added,
-      selection: { pageId: newPageId, blockId: null },
-    });
-    state = editorReducer(state, { type: 'select-page', pageId: newPageId });
-    state = editorReducer(state, { type: 'undo' });
-    expect(state.document.pages).toHaveLength(1);
-    expect(state.selection).toEqual({ pageId: firstPageId, blockId: null });
-  });
-
-  it('resets history and future when loading a fresh server draft', () => {
-    let state = makeState();
-    state = retitle(state, 'Satu');
-    state = retitle(state, 'Dua');
-    state = editorReducer(state, { type: 'undo' });
-    expect(state.history.length + state.future.length).toBeGreaterThan(0);
-
-    const fresh = createEmptyDocument();
-    state = editorReducer(state, {
-      type: 'load-document',
-      document: fresh,
-      name: 'Muat Ulang',
-      serverRevision: 7,
-      slug: 'muat-ulang',
-      status: 'published',
-    });
-    expect(state.history).toEqual([]);
-    expect(state.future).toEqual([]);
-    expect(state.document).toBe(fresh);
-    expect(state.savedSnapshot).toBe(fresh);
-    expect(state.name).toBe('Muat Ulang');
-    expect(state.savedName).toBe('Muat Ulang');
-    expect(state.serverRevision).toBe(7);
-    expect(state.slug).toBe('muat-ulang');
-    expect(state.status).toBe('published');
-    expect(state.selection).toEqual({ pageId: fresh.pages[0]?.id, blockId: null });
-    expect(state.saveStatus).toBe('saved');
-    expect(editorReducer(state, { type: 'undo' })).toBe(state);
-  });
-
-  it('clears dirty only when the saved snapshot still equals the current document', () => {
-    let state = makeState();
-    state = retitle(state, 'Pertama');
-    const firstSnapshot = state.document;
-    state = editorReducer(state, { type: 'save-start' });
+    const sentDoc = state.document;
+    const sentName = state.name;
+    state = editorReducer(state, { type: 'saveStarted' });
     expect(state.saveStatus).toBe('saving');
-
-    state = retitle(state, 'Kedua');
     state = editorReducer(state, {
-      type: 'save-success',
+      type: 'applyDocument',
+      document: withHeading(state, 'Edit saat menyimpan'),
+      coalesceKey: 'late-edit',
+    });
+    state = editorReducer(state, {
+      type: 'saveSucceeded',
       revision: 2,
-      snapshot: firstSnapshot,
+      document: sentDoc,
+      name: sentName,
     });
     expect(state.serverRevision).toBe(2);
-    expect(state.savedSnapshot).toBe(firstSnapshot);
+    expect(state.savedDocument).toBe(sentDoc);
+    expect(state.savedName).toBe(sentName);
     expect(state.saveStatus).toBe('dirty');
+    expect(isDirty(state)).toBe(true);
 
-    const secondSnapshot = state.document;
-    state = editorReducer(state, { type: 'save-success', revision: 3, snapshot: secondSnapshot });
-    expect(state.serverRevision).toBe(3);
-    expect(state.saveStatus).toBe('saved');
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.document).toBe(sentDoc);
+    expect(state.name).toBe(sentName);
   });
 
-  it('tracks retry attempts and conflict state transitions', () => {
+  it('handles save retries, conflict freeze, manual reload reset, and publish status', () => {
     let state = makeState();
-    state = retitle(state, 'Ubah');
     expect(RETRY_DELAYS_MS).toEqual([1000, 2000, 4000, 8000]);
-    state = editorReducer(state, { type: 'save-start' });
-    for (let attempt = 1; attempt <= 4; attempt += 1) {
-      state = editorReducer(state, { type: 'save-retry', attempt });
-      expect(state.saveStatus).toBe('saving');
-      expect(state.retryAttempt).toBe(attempt);
-    }
-    state = editorReducer(state, { type: 'save-final-error' });
+    expect(MAX_SAVE_RETRIES).toBe(4);
+
+    state = editorReducer(state, { type: 'saveStarted' });
+    state = editorReducer(state, { type: 'saveFailed', message: 'Jaringan terputus' });
     expect(state.saveStatus).toBe('error');
-    state = editorReducer(state, { type: 'save-manual-retry' });
-    expect(state.saveStatus).toBe('saving');
-    expect(state.retryAttempt).toBe(0);
+    expect(state.saveErrorMessage).toBe('Jaringan terputus');
 
-    state = editorReducer(state, { type: 'save-conflict' });
+    state = editorReducer(state, { type: 'saveFailed', conflict: true, message: 'Konflik' });
     expect(state.saveStatus).toBe('conflict');
-    expect(state.conflict).toBe(true);
-    state = editorReducer(state, { type: 'save-start' });
+    state = editorReducer(state, { type: 'saveStarted' });
     expect(state.saveStatus).toBe('conflict');
 
-    const fresh = createEmptyDocument();
+    const fresh = makeDocument();
     state = editorReducer(state, {
-      type: 'load-document',
+      type: 'replaceFromServer',
       document: fresh,
-      name: 'Aplikasi Uji',
-      serverRevision: 4,
-      slug: null,
-      status: 'draft',
+      name: 'Dari Server',
+      revision: 9,
+      slug: 'dari-server',
+      status: 'published',
     });
-    expect(state.conflict).toBe(false);
+    expect(state.document).toBe(fresh);
+    expect(state.savedDocument).toBe(fresh);
+    expect(state.serverRevision).toBe(9);
+    expect(state.history).toHaveLength(0);
     expect(state.saveStatus).toBe('saved');
+
+    state = editorReducer(state, { type: 'publishSucceeded', slug: 'slug-baru' });
+    expect(state.slug).toBe('slug-baru');
+    expect(state.status).toBe('published');
   });
 
-  it('does not push history for selection, mode, device or name changes', () => {
+  it('switches pages and devices without pushing undo history or dirtying the document', () => {
     let state = makeState();
-    const pageId = state.document.pages[0]?.id ?? '';
-    state = editorReducer(state, { type: 'select-page', pageId });
-    state = editorReducer(state, { type: 'select-block', pageId, blockId: null });
-    state = editorReducer(state, { type: 'set-mode', mode: 'preview' });
-    state = editorReducer(state, { type: 'set-device', device: 'desktop' });
-    state = editorReducer(state, { type: 'set-name', name: 'Nama Baru' });
-    expect(state.history).toEqual([]);
-    expect(state.future).toEqual([]);
-    expect(state.saveStatus).toBe('saved');
-    expect(state.mode).toBe('preview');
-    expect(state.device).toBe('desktop');
-    expect(state.name).toBe('Nama Baru');
-    expect(state.savedName).toBe('Aplikasi Uji');
+    const homeId = state.editPageId;
+    const withNewPage: AppDocumentV2 = {
+      ...state.document,
+      pages: [
+        ...state.document.pages,
+        { ...state.document.pages[0]!, id: '11111111-1111-4111-8111-111111111111', path: 'tentang', title: 'Tentang', nodes: [] },
+      ],
+    };
+    state = editorReducer(state, { type: 'applyDocument', document: withNewPage });
+    state = editorReducer(state, { type: 'undo' });
+    expect(state.history).toHaveLength(0);
 
-    state = editorReducer(state, { type: 'rename-succeeded', name: 'Nama Baru' });
-    expect(state.savedName).toBe('Nama Baru');
+    state = editorReducer(state, { type: 'applyDocument', document: withNewPage });
+    const secondId = '11111111-1111-4111-8111-111111111111';
+    state = editorReducer(state, { type: 'setEditPage', pageId: secondId });
+    expect(state.editPageId).toBe(secondId);
+    expect(state.history).toHaveLength(1);
+
+    state = editorReducer(state, { type: 'setMode', mode: 'preview' });
+    state = editorReducer(state, { type: 'setDevice', device: 'phone' });
+    expect(state.mode).toBe('preview');
+    expect(state.device).toBe('phone');
+    expect(homePageHome(state)).toBe(homeId);
   });
 });
+
+function homePageHome(state: EditorState): string | undefined {
+  return state.document.pages.find((p) => p.path === '')?.id;
+}

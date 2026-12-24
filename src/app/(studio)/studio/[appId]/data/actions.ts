@@ -57,5 +57,11 @@ export async function deleteRecordAction(
   if (!user) return actionFail('UNAUTHENTICATED');
   const appId = stringValue(formData.get('appId'));
   const recordId = stringValue(formData.get('recordId'));
-  return deleteManualRecord(user.id, appId, recordId);
+  const collectionKey = stringValue(formData.get('collectionKey'));
+  return deleteManualRecord(
+    user.id,
+    appId,
+    recordId,
+    collectionKey.length > 0 ? collectionKey : undefined,
+  );
 }

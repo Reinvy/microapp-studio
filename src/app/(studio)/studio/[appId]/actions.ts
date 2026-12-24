@@ -3,7 +3,7 @@
 import { actionFail, actionOk, type ActionResult } from '@/lib/errors';
 import { copy } from '@/lib/copy';
 import { getCurrentUser } from '@/modules/accounts/server/session';
-import type { AppDocumentV1 } from '@/modules/apps/document';
+import type { AppDocumentV2 } from '@/modules/apps/document';
 import { loadDraft, renameApp, saveDraft } from '@/modules/apps/server/apps';
 import { publishApp } from '@/modules/apps/server/publish';
 
@@ -16,6 +16,7 @@ export async function saveDraftAction(
   const appId = formData.get('appId');
   const documentRaw = formData.get('document');
   const expectedRevisionRaw = formData.get('expectedRevision');
+  const nameRaw = formData.get('name');
 
   let document: unknown;
   try {
@@ -31,6 +32,7 @@ export async function saveDraftAction(
   const result = await saveDraft(user.id, typeof appId === 'string' ? appId : '', {
     document,
     expectedRevision,
+    ...(typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? { name: nameRaw } : {}),
   });
   if (!result.ok) return result;
   return actionOk({ draftRevision: result.data.draftRevision });
@@ -61,9 +63,20 @@ export async function publishAppAction(
 
   const appId = formData.get('appId');
   const slugRaw = formData.get('slug');
-  const slug = typeof slugRaw === 'string' && slugRaw.length > 0 ? slugRaw : null;
-  const result = await publishApp(user.id, typeof appId === 'string' ? appId : '', { slug });
-  if (!result.ok) return result;
+  const slug = typeof slugRaw === 'string' && slugRaw.trim().length > 0 ? slugRaw : null;
+  const expectedRevisionRaw = formData.get('expectedRevision');
+  const expectedRevision =
+    typeof expectedRevisionRaw === 'string' && expectedRevisionRaw.trim().length > 0
+      ? Number(expectedRevisionRaw)
+      : Number.NaN;
+
+  const result = await publishApp(user.id, typeof appId === 'string' ? appId : '', {
+    slug,
+    ...(Number.isInteger(expectedRevision) && expectedRevision >= 1
+      ? { expectedRevision }
+      : {}),
+  });
+  if (!result.ok) return actionFail(result.code, result.fieldErrors, result.issues);
   return actionOk({
     slug: result.data.slug,
     version: result.data.version,
@@ -73,7 +86,7 @@ export async function publishAppAction(
 
 export interface ReloadedDraftActionData {
   name: string;
-  document: AppDocumentV1;
+  document: AppDocumentV2;
   draftRevision: number;
   slug: string | null;
   status: 'draft' | 'published';

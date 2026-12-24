@@ -68,6 +68,7 @@ export function createEmailTransport(env: Env): EmailTransport {
             subject: copy.email.subject,
             text: interpolate(copy.email.text, { url: message.url }),
           }),
+          signal: AbortSignal.timeout(10_000),
         });
         if (!response.ok) {
           throw new Error(`Resend email request failed with status ${response.status}`);

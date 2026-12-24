@@ -5,7 +5,7 @@ import {
   validateDocument,
   validateForPublish,
 } from '@/modules/apps/document';
-import type { AppDocumentV1, Block } from '@/modules/apps/document';
+import type { AppDocumentV1 } from '@/modules/apps/document';
 import {
   createBlock,
   createCollection,
@@ -13,6 +13,7 @@ import {
   createField,
   createPage,
 } from '@/modules/apps/factories';
+import { insertPresetAt } from '@/modules/canvas/commands';
 
 const PAGE_ID = '22222222-2222-4222-8222-222222222221';
 const PAGE_ID_2 = '22222222-2222-4222-8222-222222222222';
@@ -461,16 +462,16 @@ describe('validateDocument structural rules', () => {
       }
       const byCode = new Map(result.issues.map((issue) => [issue.code, issue]));
       expect(byCode.get('missing_collection')?.message).toBe(
-        copy.validation.document.missingCollection,
+        copy.render.validation.missingCollection,
       );
       expect(byCode.get('collection_not_public')?.message).toBe(
-        copy.validation.document.collectionNotPublic,
+        copy.render.validation.collectionNotPublic,
       );
-      expect(byCode.get('missing_column')?.message).toBe(copy.validation.document.missingColumn);
+      expect(byCode.get('missing_column')?.message).toBe(copy.render.validation.missingColumn);
       expect(byCode.get('missing_link_target')?.message).toBe(
-        copy.validation.document.missingLinkTarget,
+        copy.render.validation.missingLinkTarget,
       );
-      expect(byCode.get('self_link')?.message).toBe(copy.validation.document.selfLink);
+      expect(byCode.get('self_link')?.message).toBe(copy.render.validation.selfLink);
     }
   });
 
@@ -539,14 +540,15 @@ describe('document factories', () => {
   it('creates a valid empty document with the required defaults', () => {
     const document = createEmptyDocument();
     expect(validateDocument(document).ok).toBe(true);
-    expect(document.theme).toBe('lacquer');
-    expect(document.schemaVersion).toBe(1);
+    expect(document.theme).toBe('light');
+    expect(document.schemaVersion).toBe(2);
     expect(document.collections).toEqual([]);
     expect(document.pages).toHaveLength(1);
     expect(document.pages[0]?.path).toBe('');
     expect(document.pages[0]?.title).toBe('Halaman 1');
-    expect(document.pages[0]?.width).toBe('narrow');
-    expect(document.pages[0]?.blocks).toEqual([]);
+    expect(document.pages[0]?.width).toBe('wide');
+    expect(document.pages[0]?.nodes).toHaveLength(1);
+    expect(document.pages[0]?.nodes[0]?.type).toBe('section');
   });
 
   it('creates pages with unique paths and fields with unique keys', () => {
@@ -630,19 +632,11 @@ describe('document factories', () => {
 
   it('factory-generated documents satisfy structural validation', () => {
     const doc = createEmptyDocument();
-    const form = createBlock('form', doc.collections);
-    const records = createBlock('records', form.collections);
-    const heading = createBlock('heading', records.collections);
-    const page = {
-      ...doc.pages[0]!,
-      blocks: [heading.block, form.block, records.block] as Block[],
-    };
-    const finalDoc: AppDocumentV1 = {
-      ...doc,
-      collections: records.collections,
-      pages: [page],
-    };
-    expect(validateDocument(finalDoc).ok).toBe(true);
-    expect(validateForPublish(finalDoc).ok).toBe(true);
+    const pageId = doc.pages[0]!.id;
+    const withForm = insertPresetAt(doc, 'contactForm', { pageId });
+    expect(withForm.ok).toBe(true);
+    if (!withForm.ok) return;
+    expect(validateDocument(withForm.document).ok).toBe(true);
+    expect(validateForPublish(withForm.document).ok).toBe(true);
   });
 });

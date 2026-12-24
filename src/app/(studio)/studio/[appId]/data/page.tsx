@@ -1,11 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { Field } from '@/components/ui/Field';
-import { Input } from '@/components/ui/Input';
 import { Link } from '@/components/ui/Link';
 import { Pagination } from '@/components/ui/Pagination';
 import { ArrowLeftIcon } from '@/components/ui/icons';
@@ -18,6 +15,7 @@ import {
   listCollectionRecords,
   type CollectionRecordsPage,
 } from '@/modules/records/server/data';
+import { DATA_ARCHIVE_COPY } from './archived-copy';
 import { RecordsManager } from './RecordsManager.client';
 import styles from './data.module.css';
 
@@ -50,7 +48,15 @@ export default async function DataPage({ params, searchParams }: DataPageProps) 
     if (context.code === 'NOT_FOUND') notFound();
     return (
       <div className={styles.page}>
-        <ErrorState title={actionErrorMessage(context.code)} />
+        <ErrorState
+          title={copy.records.title}
+          description={actionErrorMessage(context.code)}
+          action={
+            <Link href={`/studio/${appId}/data`} variant="ctaSecondary">
+              {copy.common.retry}
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -65,15 +71,28 @@ export default async function DataPage({ params, searchParams }: DataPageProps) 
 
   let recordsPage: CollectionRecordsPage | null = null;
   if (collection) {
-    const result = await listCollectionRecords(user.id, appId, {
-      collectionKey: collection.key,
-      query,
-      page: requestedPage,
-    });
+    const result = await listCollectionRecords(
+      user.id,
+      appId,
+      {
+        collectionKey: collection.key,
+        query,
+        page: requestedPage,
+      },
+      data,
+    );
     if (!result.ok) {
       return (
         <div className={styles.page}>
-          <ErrorState title={actionErrorMessage(result.code)} />
+          <ErrorState
+            title={copy.records.title}
+            description={actionErrorMessage(result.code)}
+            action={
+              <Link href={`/studio/${appId}/data`} variant="ctaSecondary">
+                {copy.common.retry}
+              </Link>
+            }
+          />
         </div>
       );
     }
@@ -133,71 +152,40 @@ export default async function DataPage({ params, searchParams }: DataPageProps) 
                   className={cx(styles.tab, selected && styles.tabActive)}
                   aria-current={selected ? 'page' : undefined}
                 >
-                  {item.name}
+                  <span>{item.name}</span>
+                  {item.archived ? (
+                    <span className={styles.archivedBadge}>{DATA_ARCHIVE_COPY.archivedBadge}</span>
+                  ) : null}
                 </Link>
               );
             })}
           </nav>
 
-          <div className={styles.toolbar}>
-            <form
-              method="get"
-              action={`/studio/${appId}/data`}
-              className={styles.searchForm}
-              role="search"
-            >
-              <input type="hidden" name="collection" value={collection.key} />
-              <div className={styles.searchField}>
-                <Field id="record-search" label={copy.records.searchLabel}>
-                  <Input id="record-search" name="q" type="search" defaultValue={query} />
-                </Field>
-              </div>
-              <Button type="submit" variant="secondary">
-                {copy.records.searchAction}
-              </Button>
-              {query ? (
-                <Link
-                  href={`/studio/${appId}/data?collection=${encodeURIComponent(collection.key)}`}
-                  variant="inline"
-                >
-                  {copy.records.clearSearch}
-                </Link>
-              ) : null}
-            </form>
-            <a
-              className={styles.exportLink}
-              href={`/api/apps/${appId}/export/${collection.key}`}
-              download
-            >
-              {copy.records.export}
-            </a>
-          </div>
+          {collection.archived ? (
+            <p className={styles.archivedNote}>{DATA_ARCHIVE_COPY.archivedHelp}</p>
+          ) : null}
 
-          {recordsPage ? (
-            <>
-              <RecordsManager
-                key={collection.key}
-                appId={data.appId}
-                collection={collection}
-                records={recordsPage.items}
-                total={recordsPage.total}
-                query={query}
-              />
-              {recordsPage.totalPages > 1 ? (
-                <Pagination
-                  page={recordsPage.page}
-                  totalPages={recordsPage.totalPages}
-                  previousHref={
-                    recordsPage.page > 1 ? buildHref(recordsPage.page - 1) : null
-                  }
-                  nextHref={
-                    recordsPage.page < recordsPage.totalPages
-                      ? buildHref(recordsPage.page + 1)
-                      : null
-                  }
-                />
-              ) : null}
-            </>
+          <RecordsManager
+            key={collection.key}
+            appId={data.appId}
+            collection={collection}
+            records={recordsPage?.items ?? []}
+            total={recordsPage?.total ?? 0}
+            query={query}
+          />
+          {recordsPage && recordsPage.totalPages > 1 ? (
+            <Pagination
+              page={recordsPage.page}
+              totalPages={recordsPage.totalPages}
+              previousHref={
+                recordsPage.page > 1 ? buildHref(recordsPage.page - 1) : null
+              }
+              nextHref={
+                recordsPage.page < recordsPage.totalPages
+                  ? buildHref(recordsPage.page + 1)
+                  : null
+              }
+            />
           ) : null}
         </>
       )}

@@ -13,7 +13,7 @@ import { copy } from '@/lib/copy';
 export const metadata: Metadata = {
   title: {
     default: copy.meta.defaultTitle,
-    template: `%s - ${copy.meta.siteName}`,
+    template: `%s — ${copy.meta.siteName}`,
   },
   description: copy.meta.defaultDescription,
 };

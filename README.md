@@ -1,21 +1,48 @@
 # MicroApp Studio
 
-MicroApp Studio adalah studio web cloud-first untuk menyusun, menerbitkan, dan menjalankan micro-app pengumpul data dan direktori dari blok terkurasi — tanpa kode, tanpa kanvas bebas, dan tanpa server milik pengguna.
+MicroApp Studio adalah studio web cloud-first untuk menyusun, mengkustomisasi, menerbitkan, dan menjalankan micro-app (formulir pengumpul data, booking, pesanan, survei, direktori) di atas **kanvas komponen responsif hibrida** — tanpa kode, dengan light mode default dan opsi dark/system.
 
 ## Dokumen kanonik
 
-- [PRD v4.0](docs/PRD.md) — spesifikasi produk, arsitektur, model data, keamanan, NFR, dan acceptance matrix.
-- [Execution Prompt](docs/EXECUTION-PROMPT.md) — urutan eksekusi Stage 1–9 dengan gate, commit, dan push.
-- [Operations](docs/OPERATIONS.md) — deploy, rollback image, backup/restore drill, rotasi secret, dan insiden email/database.
-- [Acceptance](docs/quality/ACCEPTANCE.md) — matriks hasil semua FR-* dan NFR-* beserta bukti uji, commit, dan hasil aktual.
-- [UI Audit Log](docs/quality/UI-AUDIT.md) — audit desain, aksesibilitas, responsif, dan temuan Impeccable per stage.
+- [PRD v5.0](docs/PRD.md) — spesifikasi produk, model dokumen V2, katalog komponen, arsitektur, keamanan, NFR, dan acceptance matrix.
+- [PRODUCT.md](PRODUCT.md) — prinsip produk, persona, dan alur utama v5.
+- [DESIGN.md](DESIGN.md) — sistem visual light-first, token 3 lapis, layout IDE kanvas, dan 30 komponen.
+- [AGENTS.md](AGENTS.md) — aturan kerja, larangan, boundary, dan gate verifikasi.
+- [Operations](docs/OPERATIONS.md) — deploy, migrasi, reverse proxy/IP rate limit, backup/restore, dan insiden.
+- [Audit Temuan Pra-v5](docs/quality/AUDIT-V5.md) — temuan keamanan/UX/token nyata yang diperbaiki dalam transisi v4→v5.
 
 ## Status
 
-Status: **rilis v4.0.0 — terverifikasi dan diberi tag `v4.0.0`** (2026-12-17).
+Rilis historis **v4.0.0** bertag `v4.0.0` (Atelier terbatas 7 blok, tanpa kanvas bebas) sudah selesai dan diarsipkan. Pekerjaan aktif berada pada branch `feat/v5-canvas-studio` (PRD v5.0: kanvas komponen penuh, light default, token 3 lapis; working tree belum di-commit/di-tag).
 
-Implementasi lengkap v4 berjalan di satu aplikasi Next.js 16 App Router + React 19 + TypeScript strict di root repo, dengan PostgreSQL 16 + Drizzle ORM, Better Auth magic link, enam template terkurasi, editor terbatas tujuh blok dengan pratinjau hidup, publikasi berversi dan runtime publik, manajemen rekaman + ekspor CSV aman, landing dan halaman legal ber-SEO, SSR, CSP per-request, security header production, logging Pino ter-redaksi, serta runbook operasional.
+Status gate kandidat rilis v5 (2026-12-24, terverifikasi pada working tree): `typecheck` dan `lint` lulus; **33 file / 245 test** Vitest lulus; build produksi lulus dengan budget JS manifest lulus (editor 315,4 KB upper-bound; halaman publik 177,4–178,1 KB); **69 test E2E Chromium** lulus (termasuk axe 0 critical/serious, kanvas interaktif, privasi HTML/RSC publik); load test 30 detik lulus (GET 600 req p99 164 ms, POST 150 req p99 125 ms, 0 error/5xx); image container standalone lulus build, migrasi di dalam image idempoten, dan `/api/health` 200. Rincian bukti, angka per route, dan keterbatasan ada di [Bukti Verifikasi v5](docs/quality/ACCEPTANCE.md#bukti-verifikasi-v5--kanvas-komponen-responsif-featv5-canvas-studio).
 
-Verifikasi final setelah clean install (`npm ci`): `npm run db:migrate`, `typecheck`, `lint`, `npm run test` (28 file, 181 test), `npm run build`, `npm run test:e2e` (59 test), `npm run load:test` (0 5xx, p95 ≤500 ms), Lighthouse mobile 100/100 untuk performance/accessibility pada `/`, `/templates`, dan `/templates/intake-klien`, audit axe 0 critical/serious pada 1440/390, detector Impeccable source/URL `[]`, restore drill `pg_dump` → `pg_restore` → `/api/health` 200, dan smoke Chromium/Firefox/WebKit (catatan perangkat iOS fisik ada di `docs/quality/UI-AUDIT.md`). Detail lengkap ada di [Acceptance](docs/quality/ACCEPTANCE.md) dan [UI Audit Log](docs/quality/UI-AUDIT.md).
+## Menjalankan lokal
+
+Prasyarat: Node 24, npm, Docker/Podman Compose (PostgreSQL 16).
+
+```bash
+cp .env.example .env    # isi BETTER_AUTH_SECRET >= 32 karakter; port DB default 5433
+docker compose up -d db
+npm ci
+npm run db:migrate      # scripts/migrate.mjs memakai driver drizzle migrator
+npm run db:seed         # opsional: buat akun bawaan demo@microapp.test / DemoStudio123 (khusus lokal)
+npm run dev
+```
+
+Buka `http://localhost:3000`. Masuk dengan akun bawaan **`demo@microapp.test` / `DemoStudio123`** (dapat diubah lewat `SEED_EMAIL`, `SEED_PASSWORD`, `SEED_NAME`), atau daftar akun baru di tab **Daftar** pada `/login`. Opsi magic link tetap tersedia; dengan `EMAIL_TRANSPORT=console`, tautan masuk tercetak di terminal server. `db:seed` bersifat idempoten dan menolak berjalan di production kecuali `SEED_ALLOW_PRODUCTION=1` diset secara eksplisit.
+
+## Gate verifikasi
+
+```bash
+npm run typecheck
+npm run lint
+npm run test              # Vitest unit + integration + security (memakai DB *_test di .env.test)
+npm run build
+E2E_PORT=3210 npm run test:e2e   # bila port 3000 dipakai server dev; hentikan server dev sebelum gate build bila berbagi .next
+npm run load:test
+```
+
+Stack: Next.js 16 App Router, React 19, TypeScript strict, PostgreSQL 16 + Drizzle ORM, Better Auth (email + kata sandi dan magic link), Zod, CSS Modules + CSS custom properties (3 lapis token), `@dnd-kit` dan `lucide-react` untuk kanvas, Pino logging ter-redaksi. Tanpa Tailwind, iframe, user HTML/JS, atau layanan tambahan.
 
 Lisensi Apache-2.0, lihat [LICENSE](LICENSE).

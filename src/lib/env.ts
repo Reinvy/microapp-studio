@@ -23,7 +23,19 @@ export interface Env {
   PORT: number;
 }
 
-const isEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const isEmail = (value: string): boolean => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value);
+
+const isEmailFrom = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (trimmed !== value) return false;
+  const bracketMatch = /^([^<>@\r\n]+)<([^<>\s]+)>$/.exec(trimmed);
+  if (bracketMatch) {
+    const name = bracketMatch[1]?.trim() ?? '';
+    const address = bracketMatch[2] ?? '';
+    return name.length > 0 && isEmail(address);
+  }
+  return isEmail(trimmed);
+};
 
 const isTransport = (value: string): value is EmailTransport =>
   (EMAIL_TRANSPORTS as readonly string[]).includes(value);
@@ -54,11 +66,20 @@ type BaseEnv = z.infer<typeof baseSchema>;
 function validateBaseEnv(data: BaseEnv, ctx: z.RefinementCtx): void {
   try {
     const url = new URL(data.APP_URL);
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) {
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      !url.hostname ||
+      data.APP_URL.trim() !== data.APP_URL ||
+      (url.pathname !== '/' && url.pathname !== '') ||
+      Boolean(url.search) ||
+      Boolean(url.hash) ||
+      Boolean(url.username) ||
+      Boolean(url.password)
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['APP_URL'],
-        message: 'must be an absolute http(s) URL',
+        message: 'must be an absolute http(s) origin URL without path, query, or hash',
       });
     }
   } catch {
@@ -93,6 +114,14 @@ function validateBaseEnv(data: BaseEnv, ctx: z.RefinementCtx): void {
   const mode = data.NODE_ENV && isNodeEnv(data.NODE_ENV) ? data.NODE_ENV : 'development';
   const transport = data.EMAIL_TRANSPORT;
   const e2eSeam = data.MICROAPP_E2E === '1';
+
+  if (!isEmailFrom(data.EMAIL_FROM)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_FROM'],
+      message: 'must be an email address or Name <email@domain>',
+    });
+  }
 
   if (data.NODE_ENV !== undefined && !isNodeEnv(data.NODE_ENV)) {
     ctx.addIssue({
@@ -240,7 +269,7 @@ export function parseEnv(raw: Readonly<Record<string, string | undefined>>): Env
 
   return {
     NODE_ENV: mode,
-    APP_URL: data.APP_URL,
+    APP_URL: new URL(data.APP_URL).origin,
     DATABASE_URL: data.DATABASE_URL,
     BETTER_AUTH_SECRET: data.BETTER_AUTH_SECRET,
     EMAIL_TRANSPORT: transport,

@@ -7,11 +7,12 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 }
 
 export function Textarea({ className, invalid, ...props }: TextareaProps) {
+  const isInvalid = Boolean(invalid || props['aria-invalid'] === true || props['aria-invalid'] === 'true');
   return (
     <textarea
       {...props}
-      aria-invalid={invalid ? true : props['aria-invalid']}
-      className={cx(styles.textarea, invalid && styles.controlInvalid, className)}
+      aria-invalid={props['aria-invalid'] ?? (invalid ? true : undefined)}
+      className={cx(styles.textarea, isInvalid && styles.controlInvalid, className)}
     />
   );
 }

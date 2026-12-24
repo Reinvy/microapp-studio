@@ -2,16 +2,21 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { appRecords, appVersions, apps, user } from '@/db/schema';
 import { actionFail, actionOk, type ActionResult } from '@/lib/errors';
-import { isUuid, newUuidV7 } from '@/lib/ids';
+import { isUuid } from '@/lib/ids';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
-import { validateDocument } from '@/modules/apps/document';
-import type { AppDocumentV1, Collection } from '@/modules/apps/document';
+import { KEY_PATTERN, validateDocument } from '@/modules/apps/document';
+import type { AppDocumentV2, Collection, Field, FieldType } from '@/modules/apps/document';
 import { validateFieldValues } from '../fields';
 import type { RecordListItem } from '../types';
 import { insertRecordInTransaction } from './records';
 
 export const RECORDS_PAGE_SIZE = 50;
+
+const ARCHIVED_SAMPLE_SIZE = 20;
+const ARCHIVED_MAX_FIELDS = 24;
+
+export type ManagedCollection = Collection & { archived?: boolean };
 
 function logUnexpected(action: string, error: unknown): void {
   getLogger().error({ err: sanitizeError(error), action }, 'records data service failed');
@@ -33,13 +38,97 @@ function asDataRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function isScalarValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  );
+}
+
+function inferFieldType(values: readonly unknown[]): FieldType {
+  const nonEmpty = values.filter(
+    (value) => value !== null && value !== undefined && value !== '',
+  );
+  if (nonEmpty.some((value) => typeof value === 'boolean')) return 'checkbox';
+  if (nonEmpty.some((value) => typeof value === 'number')) return 'number';
+  if (nonEmpty.some((value) => typeof value === 'string' && value.length > 160)) return 'longText';
+  return 'text';
+}
+
+function inferArchivedFields(
+  samples: readonly Record<string, unknown>[],
+  fallbackLabelPrefix = 'Field',
+): Field[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const sample of samples) {
+    for (const key of Object.keys(sample)) {
+      if (seen.has(key) || !KEY_PATTERN.test(key)) continue;
+      seen.add(key);
+      keys.push(key);
+    }
+  }
+
+  const fields: Field[] = [];
+  for (const key of keys.slice(0, ARCHIVED_MAX_FIELDS)) {
+    const values = samples.map((sample) => sample[key]);
+    const hasScalar = values.some((value) => isScalarValue(value));
+    if (!hasScalar) continue;
+    fields.push({
+      key,
+      label: key.length > 0 ? key : fallbackLabelPrefix,
+      type: inferFieldType(values),
+      required: false,
+    });
+  }
+  return fields;
+}
+
+async function loadArchivedCollections(
+  appId: string,
+  activeCollections: readonly Collection[],
+): Promise<ManagedCollection[]> {
+  const activeKeys = new Set(activeCollections.map((collection) => collection.key));
+  const distinctRows = await db
+    .selectDistinct({ collectionKey: appRecords.collectionKey })
+    .from(appRecords)
+    .where(eq(appRecords.appId, appId));
+
+  const archived: ManagedCollection[] = [];
+  for (const row of distinctRows) {
+    if (activeKeys.has(row.collectionKey)) continue;
+    const sampleRows = await db
+      .select({ data: appRecords.data })
+      .from(appRecords)
+      .where(
+        and(eq(appRecords.appId, appId), eq(appRecords.collectionKey, row.collectionKey)),
+      )
+      .orderBy(desc(appRecords.createdAt))
+      .limit(ARCHIVED_SAMPLE_SIZE);
+    const fields = inferArchivedFields(sampleRows.map((sample) => asDataRecord(sample.data)));
+    archived.push({
+      key: row.collectionKey,
+      name: row.collectionKey,
+      publicRead: false,
+      fields,
+      archived: true,
+    });
+  }
+  archived.sort((a, b) => a.key.localeCompare(b.key));
+  return archived;
+}
+
 export interface RecordManagementContext {
   appId: string;
   name: string;
   slug: string | null;
   status: 'draft' | 'published';
   published: boolean;
-  collections: Collection[];
+  collections: ManagedCollection[];
+  archivedKeys: string[];
 }
 
 export async function getRecordManagementContext(
@@ -64,7 +153,7 @@ export async function getRecordManagementContext(
     if (!appRow) return actionFail('NOT_FOUND');
 
     const published = appRow.status === 'published' && appRow.publishedVersionId !== null;
-    let document: AppDocumentV1;
+    let document: AppDocumentV2;
     if (published && appRow.publishedVersionId) {
       const versionRows = await db
         .select({ document: appVersions.document })
@@ -84,13 +173,20 @@ export async function getRecordManagementContext(
       document = parsed.document;
     }
 
+    const archived = await loadArchivedCollections(appRow.id, document.collections);
+    const collections: ManagedCollection[] = [
+      ...document.collections.map((collection) => ({ ...collection, archived: false })),
+      ...archived,
+    ];
+
     return actionOk({
       appId: appRow.id,
       name: appRow.name,
       slug: appRow.slug,
       status: normalizeStatus(appRow.status),
       published,
-      collections: document.collections,
+      collections,
+      archivedKeys: archived.map((collection) => collection.key),
     });
   } catch (error) {
     logUnexpected('get-record-context', error);
@@ -120,10 +216,20 @@ export async function listCollectionRecords(
   ownerId: string,
   appId: string,
   input: ListRecordsInput,
+  prefetchedContext?: RecordManagementContext,
 ): Promise<ActionResult<CollectionRecordsPage>> {
-  const context = await getRecordManagementContext(ownerId, appId);
-  if (!context.ok) return context;
-  const collection = context.data.collections.find((item) => item.key === input.collectionKey);
+  let resolvedContext: RecordManagementContext;
+  if (prefetchedContext && prefetchedContext.appId === appId) {
+    resolvedContext = prefetchedContext;
+  } else {
+    const contextResult = await getRecordManagementContext(ownerId, appId);
+    if (!contextResult.ok) return contextResult;
+    resolvedContext = contextResult.data;
+  }
+
+  const collection = resolvedContext.collections.find(
+    (item) => item.key === input.collectionKey,
+  );
   if (!collection) return actionFail('NOT_FOUND');
 
   const query = typeof input.query === 'string' ? input.query.trim() : '';
@@ -208,8 +314,8 @@ export async function createManualRecord(
       if (!appRow) return actionFail('NOT_FOUND');
 
       const now = new Date();
-      let document: AppDocumentV1;
-      let versionId: string;
+      let document: AppDocumentV2;
+      let versionId: string | null = null;
 
       if (appRow.status === 'published' && appRow.publishedVersionId) {
         const versionRows = await tx
@@ -229,24 +335,7 @@ export async function createManualRecord(
         const parsed = validateDocument(appRow.draftDocument);
         if (!parsed.ok) return actionFail('INTERNAL');
         document = parsed.document;
-        const draftVersionRows = await tx
-          .select({ id: appVersions.id })
-          .from(appVersions)
-          .where(and(eq(appVersions.appId, appId), eq(appVersions.version, 0)))
-          .limit(1);
-        const existing = draftVersionRows[0];
-        if (existing) {
-          versionId = existing.id;
-        } else {
-          versionId = newUuidV7();
-          await tx.insert(appVersions).values({
-            id: versionId,
-            appId,
-            version: 0,
-            document: parsed.document,
-            createdAt: now,
-          });
-        }
+        versionId = null;
       }
 
       const collection = document.collections.find((item) => item.key === collectionKey);
@@ -262,6 +351,7 @@ export async function createManualRecord(
         collectionKey: collection.key,
         data: validation.data,
         now,
+        requirePublishedVersion: false,
       });
     });
   } catch (error) {
@@ -301,7 +391,7 @@ export async function updateManualRecord(
       if (!appRow) return actionFail('NOT_FOUND');
 
       const recordRows = await tx
-        .select({ id: appRecords.id })
+        .select({ id: appRecords.id, data: appRecords.data })
         .from(appRecords)
         .where(
           and(
@@ -311,9 +401,11 @@ export async function updateManualRecord(
           ),
         )
         .for('update');
-      if (!recordRows[0]) return actionFail('NOT_FOUND');
+      const recordRow = recordRows[0];
+      if (!recordRow) return actionFail('NOT_FOUND');
+      const existingData = asDataRecord(recordRow.data);
 
-      let document: AppDocumentV1;
+      let document: AppDocumentV2;
       if (appRow.status === 'published' && appRow.publishedVersionId) {
         const versionRows = await tx
           .select({ document: appVersions.document })
@@ -333,15 +425,32 @@ export async function updateManualRecord(
         document = parsed.document;
       }
 
-      const collection = document.collections.find((item) => item.key === collectionKey);
-      if (!collection) return actionFail('NOT_FOUND');
+      const activeCollection = document.collections.find(
+        (item) => item.key === collectionKey,
+      );
+      let fields: Field[];
+      if (activeCollection) {
+        fields = activeCollection.fields;
+      } else {
+        const sampleRows = await tx
+          .select({ data: appRecords.data })
+          .from(appRecords)
+          .where(
+            and(eq(appRecords.appId, appId), eq(appRecords.collectionKey, collectionKey)),
+          )
+          .limit(ARCHIVED_SAMPLE_SIZE);
+        fields = inferArchivedFields([
+          existingData,
+          ...sampleRows.map((sample) => asDataRecord(sample.data)),
+        ]);
+      }
 
-      const validation = validateFieldValues(collection.fields, raw);
+      const validation = validateFieldValues(fields, raw);
       if (!validation.ok) return actionFail('VALIDATION', validation.fieldErrors);
 
       await tx
         .update(appRecords)
-        .set({ data: validation.data, updatedAt: new Date() })
+        .set({ data: { ...existingData, ...validation.data }, updatedAt: new Date() })
         .where(and(eq(appRecords.id, recordId), eq(appRecords.appId, appId)));
       return actionOk({ id: recordId });
     });
@@ -355,6 +464,7 @@ export async function deleteManualRecord(
   ownerId: string,
   appId: string,
   recordId: string,
+  collectionKey?: string,
 ): Promise<ActionResult<{ id: string }>> {
   if (!isUuid(appId) || !isUuid(recordId)) return actionFail('NOT_FOUND');
   try {
@@ -367,7 +477,15 @@ export async function deleteManualRecord(
 
     const deleted = await db
       .delete(appRecords)
-      .where(and(eq(appRecords.id, recordId), eq(appRecords.appId, appId)))
+      .where(
+        and(
+          eq(appRecords.id, recordId),
+          eq(appRecords.appId, appId),
+          ...(collectionKey !== undefined
+            ? [eq(appRecords.collectionKey, collectionKey)]
+            : []),
+        ),
+      )
       .returning({ id: appRecords.id });
     if (!deleted[0]) return actionFail('NOT_FOUND');
     return actionOk({ id: deleted[0].id });

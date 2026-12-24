@@ -52,6 +52,42 @@ describe('parseEnv', () => {
     expect(() => parseEnv(baseRaw({ DATABASE_URL: 'postgresql://localhost' }))).toThrow(/DATABASE_URL/);
   });
 
+  it('normalizes APP_URL to origin and rejects path, query, hash, and credentials', () => {
+    expect(parseEnv(baseRaw({ APP_URL: 'http://localhost:3000/' })).APP_URL).toBe(
+      'http://localhost:3000',
+    );
+    expect(parseEnv(baseRaw({ APP_URL: 'https://app.example.com/' })).APP_URL).toBe(
+      'https://app.example.com',
+    );
+    expect(parseEnv(baseRaw({ APP_URL: 'https://app.example.com:8443/' })).APP_URL).toBe(
+      'https://app.example.com:8443',
+    );
+
+    for (const bad of [
+      'http://localhost:3000/studio',
+      'http://localhost:3000?next=/studio',
+      'http://localhost:3000/#top',
+      'https://user:pass@example.com',
+      ' http://localhost:3000',
+      'http://localhost:3000 ',
+    ]) {
+      expect(() => parseEnv(baseRaw({ APP_URL: bad })), bad).toThrow(/APP_URL/);
+    }
+  });
+
+  it('validates EMAIL_FROM for plain email and display-name angle bracket forms', () => {
+    expect(parseEnv(baseRaw({ EMAIL_FROM: 'noreply@example.test' })).EMAIL_FROM).toBe(
+      'noreply@example.test',
+    );
+    expect(
+      parseEnv(baseRaw({ EMAIL_FROM: 'Studio App <noreply@example.test>' })).EMAIL_FROM,
+    ).toBe('Studio App <noreply@example.test>');
+
+    for (const bad of ['bukan-email', 'Nama <bukan-email>', '<noreply@example.test>', 'Nama <a@b> extra']) {
+      expect(() => parseEnv(baseRaw({ EMAIL_FROM: bad })), bad).toThrow(/EMAIL_FROM/);
+    }
+  });
+
   it('rejects missing EMAIL_FROM and invalid transport', () => {
     expect(() => parseEnv(baseRaw({ EMAIL_FROM: '' }))).toThrow(/EMAIL_FROM/);
     expect(() => parseEnv(baseRaw({ EMAIL_TRANSPORT: 'smtp' }))).toThrow(/EMAIL_TRANSPORT/);

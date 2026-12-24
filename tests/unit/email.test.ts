@@ -86,6 +86,8 @@ describe('email transports', () => {
       Authorization: 'Bearer re_test_key',
       'Content-Type': 'application/json',
     });
+    expect(call[1].signal).toBeInstanceOf(AbortSignal);
+    expect(call[1].signal?.aborted).toBe(false);
     const body = JSON.parse(String(call[1].body)) as Record<string, string>;
     expect(body.from).toBe('MicroApp Studio <noreply@example.test>');
     expect(body.to).toBe('resend@example.com');
@@ -97,5 +99,43 @@ describe('email transports', () => {
     await expect(
       transport.sendMagicLink({ to: 'resend@example.com', url }),
     ).rejects.toThrow('Resend email request failed with status 503');
+  });
+
+  it('passes a 10-second timeout signal to Resend fetch and aborts stalled requests', async () => {
+    const controller = new AbortController();
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            reject(new Error('missing abort signal'));
+            return;
+          }
+          signal.addEventListener('abort', () => {
+            reject(new DOMException('The operation timed out', 'TimeoutError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const env = parseEnv({
+      ...BASE,
+      NODE_ENV: 'production',
+      EMAIL_TRANSPORT: 'resend',
+      RESEND_API_KEY: 're_test_key',
+    });
+    const transport = createEmailTransport(env);
+
+    const pending = transport.sendMagicLink({
+      to: 'slow@example.com',
+      url: 'https://app.example/auth/verify?token=slow-token',
+    });
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.signal).toBe(controller.signal);
+
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 });

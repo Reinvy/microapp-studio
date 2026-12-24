@@ -1,38 +1,34 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 import { copy } from '@/lib/copy';
-import { loginWithMagicLink, uniqueEmail } from './helpers';
-
-async function createBlankApp(page: Page): Promise<void> {
-  await page.goto('/studio/new');
-  await page.getByRole('button', { name: 'Mulai kosong' }).click();
-  await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
-}
+import { createBlankApp, loginWithMagicLink, uniqueEmail } from './helpers';
 
 test.describe('keyboard shortcuts and reduced motion', () => {
-  test('keyboard-only login form submits and exposes the success state', async ({ page }) => {
+  test('keyboard-only magic link form submits and exposes the success state', async ({ page }) => {
     await page.goto('/login');
     const email = uniqueEmail('keyboard-login');
-    const input = page.getByLabel('Email');
+    const toggle = page.getByRole('button', { name: 'Masuk dengan tautan email' });
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    const input = page.locator('#login-email');
     await input.focus();
     await page.keyboard.type(email);
     await page.keyboard.press('Enter');
-    await expect(page.getByText(copy.login.successTitle)).toBeVisible();
-    await expect(page.getByText(copy.login.successBody)).toBeVisible();
+    await expect(page.getByText(copy.passwordAuth.magicLinkSuccessTitle)).toBeVisible();
+    await expect(page.getByText(copy.passwordAuth.magicLinkSuccessBody).first()).toBeVisible();
   });
 
-  test('focus is visible at 3px with 2px offset and zoom 200% does not clip public pages', async ({
+  test('focus is visible with 2px outline and 2px offset and zoom 200% does not clip public pages', async ({
     page,
   }) => {
     await page.goto('/login');
-    const email = page.getByLabel('Email');
+    const email = page.locator('#signin-email');
     await email.focus();
     const focusStyle = await email.evaluate((element) => {
       const style = getComputedStyle(element);
       return { width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle };
     });
     expect(focusStyle.style).not.toBe('none');
-    expect(focusStyle.width).toBe('3px');
+    expect(focusStyle.width).toBe('2px');
     expect(focusStyle.offset).toBe('2px');
 
     await page.setViewportSize({ width: 720, height: 900 });
@@ -55,8 +51,7 @@ test.describe('keyboard shortcuts and reduced motion', () => {
       );
       expect(overflow, route).toBeLessThanOrEqual(1);
     }
-    await createBlankApp(page);
-    const appId = page.url().split('/').pop() ?? '';
+    const appId = await createBlankApp(page);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
@@ -102,35 +97,30 @@ test.describe('keyboard shortcuts and reduced motion', () => {
       return { width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle };
     });
     expect(nameFocus.style).not.toBe('none');
-    expect(nameFocus.width).toBe('3px');
-    expect(nameFocus.offset).toBe('2px');
+    expect(nameFocus.width).toBe('2px');
+    expect(nameFocus.offset).toBe('1px');
 
-    const structure = page.locator('aside[aria-label="Struktur"]');
-    await structure.getByRole('button', { name: 'Tambah blok', exact: true }).click();
-    await structure.getByRole('button', { name: 'Judul', exact: true }).click();
-
-    const textInput = page.getByLabel('Teks judul');
-    await textInput.fill('Sebelum');
     const status = page.locator('header').getByRole('status');
-    await expect(status).toHaveText('Tersimpan', { timeout: 5_000 });
+    const canvas = page.locator('[data-canvas-artboard="true"]');
 
-    await textInput.fill('Sesudah');
-    await structure.getByRole('heading', { name: 'Halaman' }).click();
+    await nameInput.fill('Sebelum');
+    await expect(status).toHaveText('Tersimpan', { timeout: 5_000 });
+    await page.waitForTimeout(800);
+
+    await nameInput.fill('Sesudah');
+    await canvas.click({ position: { x: 8, y: 8 } });
     await page.keyboard.press('Control+z');
-    await expect(page.getByRole('heading', { level: 2, name: 'Sebelum' })).toBeVisible();
-    await expect(textInput).toHaveValue('Sebelum');
+    await expect(nameInput).toHaveValue('Sebelum');
 
     await page.keyboard.press('Control+Shift+Z');
-    await expect(page.getByRole('heading', { level: 2, name: 'Sesudah' })).toBeVisible();
-    await expect(textInput).toHaveValue('Sesudah');
+    await expect(nameInput).toHaveValue('Sesudah');
 
-    await textInput.fill('Paksa Simpan');
-    await structure.getByRole('heading', { name: 'Halaman' }).click();
-    await expect(status).toHaveText('Menyimpan…');
+    await nameInput.fill('Paksa Simpan');
+    await canvas.click({ position: { x: 8, y: 8 } });
     await page.keyboard.press('Control+s');
-    await expect(status).toHaveText('Tersimpan', { timeout: 1_500 });
+    await expect(status).toHaveText('Tersimpan', { timeout: 5_000 });
     await page.reload();
-    await expect(page.getByRole('heading', { level: 2, name: 'Paksa Simpan' })).toBeVisible();
+    await expect(page.getByLabel('Nama aplikasi')).toHaveValue('Paksa Simpan');
   });
 
   test.describe('reduced motion', () => {

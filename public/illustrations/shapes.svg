@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Bentuk geometris">
+  <rect width="640" height="480" rx="28" fill="#F7F4F0"/>
+  <circle cx="190" cy="190" r="104" fill="#7A1F30"/>
+  <path d="M190 86 A104 104 0 0 1 294 190 H190 Z" fill="#A34A5B"/>
+  <rect x="318" y="90" width="172" height="172" rx="36" fill="#1F242E"/>
+  <rect x="352" y="124" width="104" height="104" rx="52" fill="#F7F4F0"/>
+  <path d="M120 382 L214 250 L308 382 Z" fill="#C99A8B"/>
+  <rect x="330" y="298" width="180" height="84" rx="42" fill="#D9CFC4"/>
+  <circle cx="476" cy="340" r="42" fill="#7A1F30"/>
+  <rect x="86" y="82" width="26" height="26" rx="6" fill="#525866"/>
+</svg>

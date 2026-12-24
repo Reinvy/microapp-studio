@@ -1,61 +1,71 @@
-# DESIGN — Atelier Editorial
+# DESIGN — MicroApp Studio v5 (Light Studio & Hibrida Kanvas)
 
 ## Dunia visual
 
-Ruang kerja direktur kreatif saat senja: lakuer oxblood-hitam, kertas drafting ivory, kuningan kuas, meja kerja presisi. Ini spesifikasi mengikat, bukan mood board.
+**Editorial cerah: kertas hangat, tinta tegas, dan blok warna berani.** Permukaan default light memakai latar kertas krem hangat (`#FFF7E8`), panel putih bersih, teks tinta (`#1B1714`), dan aksen merek **vermilion** (`#C53A1B`) yang dipadu kuning matahari (`#F4B93E`), cobalt (`#1D4ED8`) untuk fokus/seleksi, serta emerald (`#16704A`). Karakternya majalah cetak: judul display Gloock besar, label mono huruf kapital, garis tinta 2 px, bayangan offset datar, dan bidang warna blush/sky/butter pada kartu serta panel proses—bukan template SaaS ungu generik. Dark mode (`dark`) memakai arang hangat (`#17130F`) dengan coral terang (`#FF8A5B`) dan kuning (`#F5C451`); palet legacy `paper`, `moss`, `lacquer` dipertahankan hex aslinya khusus untuk kesetiaan snapshot aplikasi yang sudah diterbitkan pada versi lama.
 
-Permukaan publik selalu **Lacquer**. Studio memakai preferensi `system` (default; mengikuti `prefers-color-scheme`, dipetakan ke Paper atau Lacquer), `paper`, atau `lacquer`. Aplikasi publik `/a/**` memakai salah satu dari `lacquer`, `paper`, atau `moss`. Preferensi Studio disimpan di database dan cookie pra-paint; tema server-rendered tanpa inline script.
-
-Dilarang: glassmorphism/backdrop blur dekoratif, gradient teks, blob mengambang, kumpulan pill/badge, kartu ikon-dalam-kotak-bulat, shadow clay/neon, font Inter/Playfair/Fraunces/Space Grotesk/Plus Jakarta Sans, stok foto generik, logo/testimoni/metrik fiktif, animasi spring memantul, gambar eksternal, ikon library.
+Dilarang: glassmorphism/backdrop blur dekoratif, teks gradient, blob mengambang, shadow clay/neon, logo/testimoni/metrik fiktif, emoji sebagai ikon UI, spring bounce (`back.out`), scroll-jacking, dan teks literal Bahasa Indonesia di luar kamus `copy`.
 
 ## Tipografi
 
-Self-host via Fontsource, hanya subset Latin, `font-display: swap`:
+Font di-self-host via Fontsource (subset Latin, `font-display: swap`):
+- **Geist Sans** (`@fontsource/geist-sans` — nama family CSS Fontsource adalah **`'Geist Sans'`**, token `--font-sans: 'Geist Sans', ...`) — UI, panel, tombol, form, judul produk Operate.
+- **Gloock 400** (`--font-display`) — display editorial besar di landing dan pilihan font judul (`fontFamily: 'display'`) pada komponen kanvas; bukan default judul item kecil UI Studio.
+- **Geist Mono 400/500** (`--font-mono`) — koordinat x/y, ukuran px, hex warna, path/slug, angka tabular, dan data teknis ringkas (bukan paragraf UI panjang).
 
-- **Gloock 400** — judul editorial/landing; bukan kontrol UI.
-- **Geist 400/500/600** — UI.
-- **Geist Mono 400/500** — data, meta, label teknis.
+Skala ukuran token: 11/12/13/14/16/18/20/24/28/32/40/48/64/72/96 px. `letter-spacing: -0.02em` (`--tracking-display`) hanya untuk judul display ≥48 px; ukuran di bawahnya `0` atau `-0.01em`. Body default 14–16 px dengan line-height 1.4–1.6, ukuran teks pengguna pada aplikasi publik idealnya ≥14 px (utama 16 px).
 
-Fallback `@font-face` lokal memakai `size-adjust` serta `ascent-override`/`descent-override`/`line-gap-override` untuk stabilitas layout (CLS ≤ 0.05).
+## Arsitektur Design Token Tiga Lapis
 
-Skala ukuran (px): 12, 14, 16, 18, 24, 32, 48, 72, 96. Line-height (px): 16, 20, 24, 28, 32, 40, 56, 72, 100. Letter-spacing: display ≥48px −0.02em; body 0; label mono uppercase +0.04em.
+Seluruhnya terpusat di `src/styles/tokens.css` dan dibagi tiga bagian eksplisit:
 
-## Token warna
+1. **Layer 1 — Primitive (`:root`)**: skala font/leading/spacing (px-named `--space-4` = 4px, termasuk `--space-2`, `--space-6`, `--space-10`), radius (`0/2/4/6/8/10/12/16/pill`), bayangan (`xs/sm/md/lg/overlay`), durasi motion, z-index, ukuran target kontrol, dan lebar panel editor.
+2. **Layer 2 — Semantic (`:root` + `[data-theme]`)**:
+   - `:root` menyediakan token light default agar `<html>`, `<body>`, portal, dan error boundary selalu memiliki nilai valid.
+   - Selector tema: `[data-theme='light']` (default), `'dark'`, `'system'` (light default + `@media (prefers-color-scheme: dark)` → dark), dan legacy `'paper'`, `'lacquer'`, `'moss'` (nilai hex palette lama dipertahankan).
+   - Token warna: `--color-bg`, `surface`, `raised`, `subtle`, `field`, `fg`, `muted`, `border`, `border-strong` (≥3:1 terhadap permukaan kontrol pada tema baru), `primary`, `primary-hover`, `primary-active`, `on-primary`, `accent`, `focus`, `scrim`, pasangan status `success/warning/error/info` + `-bg` (soft tint) + `-border` (pasangan teks/tint ≥4,5:1), serta `error-solid` + `on-error-solid` untuk tombol aksi destruktif.
+3. **Layer 3 — Component**:
+   - Token komponen UI: `--button-*`, `--field-*`, `--panel-*`, `--card-*`, `--topbar-*`, `--tabs-*`, `--row-selected-bg`, `--dialog-*`, `--badge-radius`, `--status-stripe-width`.
+   - Token kanvas: `--canvas-bg`, `--canvas-grid-dot`, `--canvas-grid-line`, `--canvas-artboard-bg`, `--canvas-artboard-shadow`, `--canvas-selection`, `--canvas-hover`, `--canvas-drop`, `--canvas-drop-bg`, `--canvas-handle-bg`, `--canvas-handle-border`, `--canvas-badge-bg`, `--canvas-badge-fg`, `--canvas-ruler-*`, `--canvas-marquee-*`. Overlay seleksi/handle berada **di luar subtree `[data-theme]` dokumen** agar tidak terpengaruh warna tema aplikasi pengguna.
 
-Nilai persis PRD §4 disimpan di `src/styles/tokens.css` sebagai CSS variable per `[data-theme]`:
+### Aturan integritas token yang ditegakkan test
+- Tidak ada hex/rgb/hsl mentah di file `.module.css` (hanya `tokens.css`).
+- Setiap `var(--nama)` di CSS harus mengacu ke custom property yang benar-benar didefinisikan (test integritas token statis).
+- Setiap `styles.namaKelas` di komponen TSX harus ada di `.module.css` terkait (test statis, mencegah class tak terdefinisi yang diam-diam hilang karena `Record<string, string>`).
+- Kontras WCAG AA diverifikasi pada matriks `fg`, `muted`, `primary`, dan status di atas `bg`, `surface`, `raised`, pasangan tint status, teks tombol, serta token editorial dekoratif (`sun/on-sun`, `cobalt/on-cobalt`, `mint/on-mint`).
 
-- **lacquer**: bg `#16110F`, surface `#201815`, raised `#2A1F1B`, field `#35141A`, fg `#F3EBDF`, muted `#B8A999`, border `#3E302B`, border-strong `#786257`, primary `#D0A86C`, on-primary `#1C130D`, focus `#E7C58F`, success `#86D3AC`, warning `#E8B668`, error `#F1959B`, info `#93C9DF`.
-- **paper**: bg `#ECE7DD`, surface `#F8F4EC`, raised `#FFFDF8`, fg `#1B1613`, muted `#6A5F55`, border `#D6CCBE`, border-strong `#8F8071`, primary `#6B1E29`, on-primary `#FFF9F0`, focus `#6B1E29`, brass `#9C7435`, success `#246046`, warning `#7A4B00`, error `#A1262F`, info `#2F5568`.
-- **moss**: bg `#122019`, surface `#1A2B22`, raised `#22372B`, fg `#F2EBDD`, muted `#B6BEAF`, border `#33483B`, border-strong `#728879`, primary `#D8B56C`, on-primary `#1A140C`, focus `#E8CC96`, success `#8CD0AE`, warning `#E5B86B`, error `#F09CA1`, info `#93C7D8`.
+## Bentuk, ruang, fokus & motion
 
-Status selalu memakai ikon/teks + warna, bukan warna saja. `muted` hanya untuk teks ≥14px pada surface; tidak untuk teks kecil dengan kontras < 4.5:1.
+- Spacing berbasis kelipatan 4 px (plus token 2/6/10 untuk detail mikro). Border default 1 px; indikator tab/status memakai token khusus (`--tab-indicator-width`, `--status-stripe-width`).
+- Radius kontrol 6–8 px; radius aplikasi dapat diubah via `--app-radius` / `themeOverrides.radiusScale`.
+- Fokus terlihat: `outline: var(--focus-width) solid var(--color-focus)` (2 px kontras tinggi, `dark`/`lacquer` memakai focus terang) dengan `outline-offset: var(--focus-offset)` (2 px).
+- Target interaksi: aksi utama dan tombol form ≥40–44 px tinggi; ikon alat kanvas kompak ≥32×32 px (di atas minimum WCAG 2.2 AA 24×24 px) dengan jarak antar target memadai dan label aksesibel. Alternatif non-drag selalu tersedia.
+- Motion: durasi `--duration-micro` 120 ms, `--duration-control` 180 ms, `--duration-panel` 240 ms, `--duration-plate` 220 ms, easing `cubic-bezier(0.22, 1, 0.36, 1)`. Properti transisi hover harus mencakup properti yang benar-benar berubah (`background-color`, `border-color`, `color`, `opacity`, `transform`) dengan durasi token. `prefers-reduced-motion: reduce` membuat semua durasi token 0 s dan state akhir tetap tampil.
 
-## Bentuk, ruang, grid
+## Tata letak permukaan
 
-- Spacing (px): 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 120.
-- Radius (px): 0, 2, 4, 8; pill hanya untuk status bulat kecil.
-- Border 1px. Satu-satunya shadow: overlay `0 24px 64px rgb(10 6 5 / .32)`; tidak ada shadow dekoratif kartu.
-- Grid publik 12 kolom, max 1320px, gutter 24px desktop / 16px mobile. Studio max 1440px; sidebar 232px (editor panel kiri 240px, kanan 320px).
-- Target sentuh utama ≥ 44×44 CSS px; focus outline 3px, offset 2px.
-- Body measure 65–75ch. Tidak ada horizontal clipping pada 360–1920px.
+- **Marketing / Publik**: grid 12 kolom nyata, max 1320 px, gutter 24 px desktop / 16 px mobile. Landing default light dengan hero 5/7 (kiri narasi Gloock besar, kanan live demo berbingkai tinta dengan bayangan offset tanpa inner scroll terpotong), header bergaris tinta 2 px dengan wordmark serif, dan panel proses berwarna blush/sky/butter. Header memiliki toggle mode terang/gelap. Seluruh embed demo memakai `embedded` sehingga tidak ada `<h1>` ganda.
+- **Studio non-editor**: shell dengan header kontekstual (navigasi global + sub-nav aplikasi Data/Versi/Pengaturan dengan indikator aktif), container max 1320–1440 px, kartu aplikasi dengan mini preview tema dan aksi jelas, pengalih template ber-radio dengan satu CTA utama.
+- **Editor kanvas (IDE layout)**: satu bar perintah atas (kembali, nama, status simpan, undo/redo, perangkat Ponsel 390 / Tablet 768 / Desktop 1280, tema cepat, Pratinjau, Terbitkan, akses Data/Versi/Pengaturan, bantuan pintasan). Tanpa header global ganda di atas editor.
+  - Desktop ≥1200 px: 3 kolom bounded `height: 100dvh` — dock kiri (Sisip / Lapisan / Data) default ~284 px, kanvas tengah fluid dengan latar `--canvas-bg` dan artboard putih ter-skala zoom (default **Fit to screen** sehingga Desktop 1280 terlihat utuh tanpa scroll horizontal paksa), panel kanan Inspector default ~348 px, dan status bar bawah tipis non-scroll. Panel dapat di-collapse.
+  - Tablet 768–1199 px & mobile <768 px: panel dipasang sebagai `<Sheet>` (hanya satu instance ter-mount per panel, tidak ada duplikasi DOM/ID), dock bawah mobile adalah baris layout non-overlay (bukan bar fixed yang menutupi input form).
 
-## Motion
+## Katalog 30 komponen kanvas (5 kategori)
 
-Durasi: 120ms mikro, 200ms kontrol, 280ms panel; easing `cubic-bezier(0.22, 1, 0.36, 1)`. Hanya `opacity`, `transform`, `clip-path` yang dianimasikan; tanpa bounce/spring. `prefers-reduced-motion: reduce` membuat durasi token 0 dan menonaktifkan transisi/animasi tanpa menyembunyikan state akhir. Satu signature interaction: pergantian plate demo template crossfade 220ms + sapuan garis kuningan 1px; tanpa parallax atau scroll-jacking.
+- **Tata letak (6)**: `section`, `container`, `stack`, `grid`, `spacer`, `divider`.
+- **Konten (11)**: `heading` (H1–H4), `text`, `button`, `link`, `badge`, `callout`, `icon`, `quote`, `list`, `image` (5 preset SVG lokal atau URL `https:`), `accordion` (native `<details>`).
+- **Interaktif & navigasi (2)**: `tabs` (slot konten per tab), `navMenu` (otomatis dari halaman atau kustom).
+- **Formulir & input (9)**: `form` (wadah `<form>` + state submit/sukses) dan 8 komponen field individual (`fieldText`, `fieldEmail`, `fieldNumber`, `fieldTextarea`, `fieldSelect`, `fieldRadio`, `fieldCheckbox`, `fieldDate`) yang terikat ke field koleksi dengan override label, placeholder, required mode, dan opsi label tersembunyi (tetap ada untuk screen reader).
+- **Data & rekaman (2)**: `records` (tabel/kartu/grid, pilihan kolom & urutan mandiri, limit, urutan waktu, pencarian lokal opsional) dan `stat` (jumlah rekaman koleksi publik atau nilai manual).
 
-## Komponen primitif
+## Aturan model kanvas & responsif
 
-Wajib ada dengan state default/hover/focus-visible/active/disabled/loading/error: Button (primary/secondary/ghost/destructive), IconButton, Field (label/help/error), Input, Textarea, Select native, Checkbox, Link, Tabs, Dialog (`<dialog>` native), Sheet, Breadcrumb, Badge status, Callout, Table, Toast (satu region `aria-live`), Skeleton, EmptyState, ErrorState, Pagination, AppShell, PublicHeader, PublicFooter. Ikon SVG internal 20px, stroke 1.5, square cap; tanpa library ikon.
+- Posisi alur (flow) adalah default agar responsif secara alami; **posisi bebas** (`frame.positioned = true`) menggunakan `x`, `y`, `width`, `height` dalam koordinat logis artboard dan dapat di-override per breakpoint.
+- Breakpoint mengikuti **lebar kontainer artboard/halaman**, bukan lebar window browser: `mobile` dasar (<768), `tablet` (≥768), `desktop` (≥1024). Karena itu "Ponsel 390" di layar desktop benar-benar merender layout mobile dan sebaliknya. Style, frame, dan visibilitas dapat dioverride per breakpoint; props konten dibagi konsisten.
+- Setiap node DOM memiliki `data-node-id` dan `data-node-type` (serta `data-node-container` untuk container). Editor memakai event delegation & manipulasi atribut overlay agar tidak menambah wrapper layout yang merusak grid/flex.
+- Hidden node (`hidden: true`) tidak dirender di preview/publik dan tidak memblokir publish; di editor kanvas tetap tampil sebagai ghost redup agar mudah dipilih dan ditampilkan kembali. Menghapus override breakpoint mengembalikan warisan gaya dasar.
+- Tema aplikasi dan `themeOverrides` disimpan di dalam dokumen versi sehingga ikut terbawa autosave, undo/redo, snapshot Terbitkan, dan Pulihkan versi.
 
-## Bahasa dan salinan
+## Bahasa & copy
 
-Bahasa UI tunggal: Bahasa Indonesia. Seluruh string UI berasal dari kamus terketik `src/lib/copy.ts`; konten contoh template dan input pengguna adalah data, bukan copy UI. Copy menjelaskan masalah dan pemulihan, tanpa istilah teknis internal. Glosarium: Aplikasi, Halaman, Blok, Koleksi, Bidang, Rekaman, Versi, Terbitkan, Pratinjau, Studio.
-
-## Direction contract — permukaan publik
-
-- **THESIS:** Meja kerja editorial yang tenang namun berani: tipografi editorial besar, garis tipis presisi, dan plate demo produk nyata yang bisa dicoba — menolak template SaaS generik.
-- **OWN-WORLD:** Lacquer gelap + kertas ivory + kuningan, tanpa gambar eksternal; tipografi Gloock/Geist/Geist Mono; komponen border 1px, radius kecil, satu shadow overlay.
-- **STORY:** Pengunjung memahami bahwa micro-app terkurasi lebih cepat dibuat daripada kanvas kosong, mencoba demo langsung, lalu memilih template atau masuk untuk mulai.
-- **FIRST VIEWPORT:** Grid asimetris 5/7; kiri H1 "Aplikasi kecil. Dikerjakan serius." + subjudul + CTA; kanan plate demo hidup bertab dengan renderer asli.
-- **FORM:** Editorial asimetris 12 kolom dengan urutan section mengikuti PRD §4; code-led, tanpa comp raster.
-- **FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance".
+Bahasa UI tunggal: **Bahasa Indonesia** dari kamus terketik di `src/lib/copy.ts` (komposisi modul `src/lib/copy/{base,canvas,render,marketing}.ts`). Hindari jargon internal di permukaan operator (mis. "schema-only", "Versi 0"); key koleksi/bidang dibuat otomatis dan tidak ditonjolkan sebagai input teknis utama.

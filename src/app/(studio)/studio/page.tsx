@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
-import { Badge } from '@/components/ui/Badge';
+import { AppList } from '@/components/studio/AppList.client';
+import type { AppListItemData } from '@/components/studio/AppList.client';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Link } from '@/components/ui/Link';
+import { PlusIcon } from '@/components/ui/icons';
 import { actionErrorMessage } from '@/lib/action-copy';
-import { copy, interpolate } from '@/lib/copy';
-import { formatDateTime } from '@/lib/format';
+import { copy } from '@/lib/copy';
 import { requireUserForPage } from '@/modules/accounts/server/session';
 import { MAX_APPS_PER_ACCOUNT, listApps } from '@/modules/apps/server/apps';
 import styles from './studio.module.css';
@@ -18,6 +19,10 @@ export const metadata: Metadata = {
   description: copy.studio.metaDescription,
 };
 
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
 export default async function StudioPage() {
   const user = await requireUserForPage('/studio');
   const result = await listApps(user.id);
@@ -25,12 +30,39 @@ export default async function StudioPage() {
   if (!result.ok) {
     return (
       <div className={styles.page}>
-        <ErrorState title={actionErrorMessage(result.code)} />
+        <ErrorState
+          headingLevel={1}
+          title={copy.errors.boundary.title}
+          description={actionErrorMessage(result.code)}
+          action={
+            <Link href="/studio" variant="cta">
+              {copy.common.retry}
+            </Link>
+          }
+        />
       </div>
     );
   }
 
-  const apps = result.data;
+  const apps: AppListItemData[] = result.data.map((item) => {
+    const extra = item as typeof item & { pageCount?: number; componentCount?: number };
+    return {
+      id: item.id,
+      name: item.name,
+      slug: item.slug,
+      status: item.status,
+      theme: String(item.theme),
+      recordCount: item.recordCount,
+      createdAt: toIsoString(item.createdAt),
+      updatedAt: toIsoString(item.updatedAt),
+      ...(extra.pageCount !== undefined ? { pageCount: extra.pageCount } : {}),
+      ...(extra.componentCount !== undefined ? { componentCount: extra.componentCount } : {}),
+    };
+  });
+
+  const publishedCount = apps.filter((app) => app.status === 'published').length;
+  const draftCount = apps.length - publishedCount;
+  const totalRecords = apps.reduce((sum, app) => sum + app.recordCount, 0);
   const limitReached = apps.length >= MAX_APPS_PER_ACCOUNT;
 
   return (
@@ -42,19 +74,46 @@ export default async function StudioPage() {
         </div>
         <div className={styles.headerActions}>
           {limitReached ? (
-            <>
-              <Button disabled>{copy.studio.limitButton}</Button>
-              <p className={styles.limitNotice}>{copy.studio.limitBody}</p>
-            </>
+            <div className={styles.headerActionGroup}>
+              <Button type="button" disabled aria-describedby="studio-app-limit-note">
+                {copy.studio.limitButton}
+              </Button>
+              <p id="studio-app-limit-note" className={styles.limitNotice}>
+                {copy.studio.limitBody}
+              </p>
+            </div>
           ) : (
             <Link href="/studio/new" variant="cta">
-              {copy.studio.newApp}
+              <PlusIcon size={18} aria-hidden="true" />
+              <span>{copy.studio.newApp}</span>
             </Link>
           )}
         </div>
       </header>
 
-      {apps.length === 0 ? (
+      {apps.length > 0 ? (
+        <>
+          <dl className={styles.summaryStrip}>
+            <div className={styles.summaryItem}>
+              <dt className={styles.summaryLabel}>{copy.dashboard.summaryTotal}</dt>
+              <dd className={styles.summaryValue}>{apps.length}</dd>
+            </div>
+            <div className={styles.summaryItem}>
+              <dt className={styles.summaryLabel}>{copy.dashboard.summaryPublished}</dt>
+              <dd className={styles.summaryValue}>{publishedCount}</dd>
+            </div>
+            <div className={styles.summaryItem}>
+              <dt className={styles.summaryLabel}>{copy.dashboard.summaryDraft}</dt>
+              <dd className={styles.summaryValue}>{draftCount}</dd>
+            </div>
+            <div className={styles.summaryItem}>
+              <dt className={styles.summaryLabel}>{copy.dashboard.summaryRecords}</dt>
+              <dd className={styles.summaryValue}>{totalRecords}</dd>
+            </div>
+          </dl>
+          <AppList apps={apps} />
+        </>
+      ) : (
         <EmptyState
           title={copy.studio.emptyTitle}
           description={copy.studio.emptyBody}
@@ -64,50 +123,6 @@ export default async function StudioPage() {
             </Link>
           }
         />
-      ) : (
-        <ul className={styles.appList} aria-label={copy.studio.listLabel}>
-          {apps.map((app) => (
-            <li key={app.id} className={styles.appItem}>
-              <div className={styles.appItemTop}>
-                <h2 className={styles.appName}>
-                  <Link href={`/studio/${app.id}`} variant="inline">
-                    {app.name}
-                  </Link>
-                </h2>
-                <div className={styles.badgeRow}>
-                  <Badge tone={app.status === 'published' ? 'published' : 'draft'}>
-                    {app.status === 'published'
-                      ? copy.studio.statusPublished
-                      : copy.studio.statusDraft}
-                  </Badge>
-                </div>
-              </div>
-              <p className={styles.appMeta}>
-                <span>{copy.studio.themeLabels[app.theme]}</span>
-                <span>{interpolate(copy.studio.recordsCount, { count: app.recordCount })}</span>
-                <span>
-                  {interpolate(copy.studio.updatedAt, { date: formatDateTime(app.updatedAt) })}
-                </span>
-              </p>
-              <div className={styles.appActions}>
-                <Link href={`/studio/${app.id}`} variant="inline">
-                  {copy.studio.openEditor}
-                </Link>
-                <Link href={`/studio/${app.id}/data`} variant="subtle">
-                  {copy.studio.dataLink}
-                </Link>
-                <Link href={`/studio/${app.id}/settings`} variant="subtle">
-                  {copy.studio.settingsLink}
-                </Link>
-                {app.status === 'published' && app.slug ? (
-                  <Link href={`/a/${app.slug}`} variant="subtle">
-                    {copy.studio.openPublic}
-                  </Link>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   );

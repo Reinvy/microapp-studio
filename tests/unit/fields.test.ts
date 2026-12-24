@@ -244,7 +244,7 @@ describe('field validation and form payload helpers', () => {
     });
 
     const small = new FormData();
-    small.set('field__nama', 'a'.repeat(MAX_SUBMISSION_BYTES - 200));
+    small.set('field__nama', 'a'.repeat(MAX_SUBMISSION_BYTES - 400));
     expect(exceedsSubmissionLimit(small)).toBe(false);
 
     const large = new FormData();

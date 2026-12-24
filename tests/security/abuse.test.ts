@@ -12,7 +12,7 @@ import {
 } from '@/modules/records/fields';
 import { submitPublicForm } from '@/modules/records/server/submissions';
 import { intakeKlienDocument } from '@/templates/intake-klien';
-import { consumeMagicLinkRateLimits, buildRateLimitKey } from '@/modules/security/rate-limit';
+import { consumeMagicLinkRateLimits, buildRateLimitKey, getClientIp } from '@/modules/security/rate-limit';
 
 const NOW = new Date('2026-04-01T10:00:00.000Z');
 const PAGE_ID = '10000000-0000-4000-8000-000000000001';
@@ -170,39 +170,61 @@ describe('abuse controls and input limits', () => {
     const unknownProperty = structuredClone(draft.data.document) as unknown as Record<string, unknown>;
     const firstPage = (unknownProperty.pages as Record<string, unknown>[])[0];
     if (!firstPage) throw new Error('missing page');
-    const firstBlock = (firstPage.blocks as Record<string, unknown>[])[0];
-    if (!firstBlock) throw new Error('missing block');
-    firstBlock.html = '<script>alert(1)</script>';
+    const firstNode = (firstPage.nodes as Record<string, unknown>[])[0];
+    if (!firstNode) throw new Error('missing node');
+    firstNode.html = '<script>alert(1)</script>';
     const unknownResult = validateDocument(unknownProperty);
     expect(unknownResult.ok).toBe(false);
 
     const large = structuredClone(intakeKlienDocument);
-    const largePage = large.pages[0];
-    if (!largePage) throw new Error('missing template page');
-    largePage.blocks = [];
     const hugeBody = 'x'.repeat(2000);
-    for (let index = 0; index < 40; index += 1) {
-      largePage.blocks.push({
-        id: randomUUID(),
-        type: 'text',
-        body: hugeBody,
-      });
-    }
-    large.pages[1] = {
+    large.pages = Array.from({ length: 8 }, (_, pageIndex) => ({
       id: randomUUID(),
-      path: 'halaman-kedua',
-      title: 'Halaman Kedua',
-      width: 'narrow',
+      path: pageIndex === 0 ? '' : `halaman-${pageIndex + 1}`,
+      title: `Halaman ${pageIndex + 1}`,
+      width: 'narrow' as const,
       blocks: Array.from({ length: 40 }, () => ({
         id: randomUUID(),
         type: 'text' as const,
         body: hugeBody,
       })),
-    };
+    }));
     const largeResult = validateDocument(large);
     expect(largeResult.ok).toBe(false);
     if (!largeResult.ok) {
       expect(largeResult.issues.some((issue) => issue.code === 'document_too_large')).toBe(true);
     }
+  });
+
+  it('resists client IP spoofing via rotated leftmost X-Forwarded-For chains', async () => {
+    for (let index = 0; index < 30; index += 1) {
+      const spoofedHeaders = new Headers({
+        'x-forwarded-for': `198.51.100.${index}, 203.0.113.250`,
+      });
+      expect(getClientIp(spoofedHeaders)).toBe('203.0.113.250');
+    }
+
+    const first = await consumeMagicLinkRateLimits({
+      email: 'attacker-one@example.com',
+      headers: new Headers({ 'x-forwarded-for': '198.51.100.1, 203.0.113.251' }),
+      now: NOW,
+    });
+    expect(first.ip.count).toBe(1);
+
+    for (let index = 2; index <= 20; index += 1) {
+      const decision = await consumeMagicLinkRateLimits({
+        email: `attacker-${index}@example.com`,
+        headers: new Headers({ 'x-forwarded-for': `198.51.100.${index}, 203.0.113.251` }),
+        now: NOW,
+      });
+      expect(decision.allowed).toBe(true);
+    }
+    const blocked = await consumeMagicLinkRateLimits({
+      email: 'attacker-21@example.com',
+      headers: new Headers({ 'x-forwarded-for': '198.51.100.99, 203.0.113.251' }),
+      now: NOW,
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.ip.count).toBe(21);
   });
 });

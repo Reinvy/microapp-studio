@@ -249,14 +249,13 @@ describe('display primitives', () => {
     expect(screen.getByText(copy.primitives.previousPage)).toBeInTheDocument();
   });
 
-  it('renders internal SVG icons at 20px with 1.5 square stroke', () => {
+  it('renders vector icons at 20px with decorative aria-hidden defaults', () => {
     const { container } = render(<CheckCircleIcon />);
     const svg = container.querySelector('svg');
-    expect(svg).toHaveAttribute('viewBox', '0 0 20 20');
+    expect(svg).toHaveAttribute('viewBox', '0 0 24 24');
     expect(svg).toHaveAttribute('width', '20');
     expect(svg).toHaveAttribute('height', '20');
-    expect(svg).toHaveAttribute('stroke-width', '1.5');
-    expect(svg).toHaveAttribute('stroke-linecap', 'square');
+    expect(svg).toHaveAttribute('stroke-width', '1.75');
     expect(svg).toHaveAttribute('aria-hidden', 'true');
   });
 });
@@ -318,18 +317,20 @@ describe('interactive overlays and navigation', () => {
 
     await user.click(second);
     expect(second).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Isi dua')).toBeInTheDocument();
-    expect(screen.queryByText('Isi satu')).toBeNull();
+    expect(screen.getByText('Isi dua')).toBeVisible();
+    expect(screen.getByText('Isi satu')).not.toBeVisible();
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Tiga' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Tiga' })).toHaveFocus();
-    expect(screen.getByText('Isi tiga')).toBeInTheDocument();
+    expect(screen.getByText('Isi tiga')).toBeVisible();
 
     await user.keyboard('{Home}');
     expect(screen.getByRole('tab', { name: 'Satu' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Isi satu')).toBeVisible();
     await user.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'Tiga' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Isi tiga')).toBeVisible();
   });
 
   it('shows Toast messages inside a single live region', async () => {

@@ -15,16 +15,22 @@
   position: absolute;
   top: var(--space-8);
   left: var(--space-8);
-  z-index: 200;
+  z-index: var(--z-overlay);
   padding: var(--space-8) var(--space-16);
+  min-height: var(--target-min);
+  display: inline-flex;
+  align-items: center;
   background: var(--color-primary);
   color: var(--color-on-primary);
   border: var(--border-width) solid var(--color-primary);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-8);
   text-decoration: none;
-  transform: translateY(-200%);
+  transform: translateY(calc(-100% - var(--space-32)));
+  transition: transform var(--duration-micro) var(--ease-standard);
 }
 
-.skipLink:focus {
+.skipLink:focus-visible {
   transform: translateY(0);
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
 }

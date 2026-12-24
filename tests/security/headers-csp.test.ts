@@ -28,17 +28,34 @@ describe('security headers and CSP', () => {
     vi.restoreAllMocks();
   });
 
-  it('builds the exact PRD CSP with a per-request nonce and no unsafe-eval', () => {
+  it('builds the CSP with nonce-only script-src and HTTPS image support without unsafe-eval', () => {
     const nonce = createNonce();
     expect(nonce).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
     const csp = buildCsp(nonce);
     expect(csp).toBe(
-      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
+      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`,
     );
     expect(csp).not.toContain('unsafe-eval');
-    expect(csp).toContain(`'nonce-${nonce}'`);
+    expect(csp).toContain("img-src 'self' data: https:");
+    const scriptDirective = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('script-src'));
+    expect(scriptDirective).toContain(`'nonce-${nonce}'`);
+    expect(scriptDirective).not.toContain("'unsafe-inline'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
     expect(() => buildCsp('')).toThrow();
     expect(() => buildCsp("bad'nonce")).toThrow();
+  });
+
+  it('allows unsafe-eval in script-src only when development mode is explicitly enabled', () => {
+    const nonce = createNonce();
+    const devCsp = buildCsp(nonce, { development: true });
+    const scriptDirective = devCsp
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('script-src'));
+    expect(scriptDirective).toBe(`script-src 'self' 'nonce-${nonce}' 'unsafe-eval'`);
+    expect(buildCsp(nonce, { development: false })).not.toContain('unsafe-eval');
+    expect(buildCsp(nonce)).not.toContain('unsafe-eval');
   });
 
   it('produces unique nonces and applies nonce CSP plus security headers in proxy', () => {

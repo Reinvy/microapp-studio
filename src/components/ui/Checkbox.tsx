@@ -7,12 +7,13 @@ export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement
 }
 
 export function Checkbox({ className, invalid, ...props }: CheckboxProps) {
+  const isInvalid = Boolean(invalid || props['aria-invalid'] === true || props['aria-invalid'] === 'true');
   return (
     <input
       {...props}
       type="checkbox"
-      aria-invalid={invalid ? true : props['aria-invalid']}
-      className={cx(styles.checkbox, invalid && styles.controlInvalid, className)}
+      aria-invalid={props['aria-invalid'] ?? (invalid ? true : undefined)}
+      className={cx(styles.checkbox, isInvalid && styles.controlInvalid, className)}
     />
   );
 }

@@ -1,8 +1,14 @@
 import type { Metadata } from 'next';
-import { LandingPlate } from '@/components/landing/LandingPlate.client';
+import { LandingPlate } from '@/components/landing/LazyLandingPlate.client';
+import {
+  getTemplateFieldCount,
+  getTemplateRecordsByNode,
+  getTemplateV2Document,
+} from '@/components/public/template-document';
 import { Badge } from '@/components/ui/Badge';
 import { Link } from '@/components/ui/Link';
-import { copy } from '@/lib/copy';
+import { CheckCircleIcon, DatabaseIcon, GlobeIcon, LockIcon, Palette } from '@/components/ui/icons';
+import { copy, interpolate } from '@/lib/copy';
 import { publicPageMetadata } from '@/lib/seo';
 import { templateCatalog } from '@/modules/templates/catalog';
 import styles from './landing.module.css';
@@ -18,13 +24,25 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function LandingPage() {
-  const plateTemplates = templateCatalog.slice(0, 3);
-  const firstTemplate = templateCatalog[0];
+  const plateTemplates = templateCatalog.slice(0, 3).map((template) => ({
+    slug: template.slug,
+    name: template.name,
+    document: getTemplateV2Document(template),
+    recordsByNode: getTemplateRecordsByNode(template),
+  }));
+
+  const calmIcons = [
+    <Palette key="palette" size={20} />,
+    <CheckCircleIcon key="check" size={20} />,
+    <DatabaseIcon key="data" size={20} />,
+    <LockIcon key="lock" size={20} />,
+  ];
 
   return (
     <article className={styles.landing}>
       <section className={styles.hero} aria-labelledby="landing-hero-title">
         <div className={styles.heroCopy}>
+          <p className={styles.eyebrow}>{copy.brand.name}</p>
           <h1 id="landing-hero-title" className={styles.heroTitle}>
             {copy.landing.heroTitle}
           </h1>
@@ -44,9 +62,7 @@ export default function LandingPage() {
             <span className={styles.plateLabel}>{copy.landing.plateLabel}</span>
             <span className={styles.plateNote}>{copy.landing.plateNote}</span>
           </div>
-          <div className={styles.plateBody}>
-            <LandingPlate templates={plateTemplates} />
-          </div>
+          <LandingPlate templates={plateTemplates} />
         </div>
       </section>
 
@@ -78,33 +94,54 @@ export default function LandingPage() {
               <div className={styles.stepEvidence}>
                 <p className={styles.evidenceLabel}>{step.evidenceLabel}</p>
                 {index === 0 ? (
-                  <div className={styles.evidenceRow}>
-                    <Badge tone="draft">{firstTemplate?.category}</Badge>
-                    <span className={styles.evidenceName}>{firstTemplate?.name}</span>
-                    <Link href={`/templates/${firstTemplate?.slug ?? ''}`} variant="inline">
-                      {copy.templates.detailLink}
+                  <div className={styles.evidenceStack}>
+                    <div className={styles.chipRow}>
+                      <Badge tone="draft">{copy.templates.title}</Badge>
+                      <span className={styles.evidenceChip}>
+                        {copy.canvas.presets.hero.label}
+                      </span>
+                      <span className={styles.evidenceChip}>
+                        {copy.canvas.presets.contactForm.label}
+                      </span>
+                    </div>
+                    <Link href="/templates" variant="inline" className={styles.evidenceLink}>
+                      {copy.landing.templateIndexAll}
                     </Link>
                   </div>
                 ) : index === 1 ? (
-                  <div className={styles.evidenceInspector}>
-                    <p className={styles.evidenceInspectorTitle}>
-                      {copy.editor.inspector.blockHeading}
+                  <div className={styles.evidenceCanvasMock}>
+                    <div className={styles.mockPalette} aria-hidden="true">
+                      <span>{copy.canvas.components.heading}</span>
+                      <span>{copy.canvas.components.text}</span>
+                      <span>{copy.canvas.components.button}</span>
+                    </div>
+                    <div className={styles.mockArtboard}>
+                      <span className={styles.mockHeadingSample}>
+                        {copy.landing.processHeadingSample}
+                      </span>
+                      <div className={styles.mockSwatches} aria-hidden="true">
+                        <span className={styles.swatchPrimary} />
+                        <span className={styles.swatchAccent} />
+                        <span className={styles.swatchSuccess} />
+                        <span className={styles.swatchInfo} />
+                      </div>
+                    </div>
+                    <p className={styles.evidenceCaption}>
+                      {copy.landing.steps[1]?.evidenceLabel}
                     </p>
-                    <div className={styles.evidenceField}>
-                      <span>{copy.editor.inspector.headingText}</span>
-                      <strong>{copy.landing.processHeadingSample}</strong>
-                    </div>
-                    <div className={styles.evidenceField}>
-                      <span>{copy.editor.inspector.headingLevel}</span>
-                      <strong>{copy.editor.inspector.level2}</strong>
-                    </div>
                   </div>
                 ) : (
-                  <div className={styles.evidenceRow}>
-                    <Badge tone="published">{copy.versions.publishedStatus}</Badge>
-                    <span className={styles.evidenceSaved}>
-                      {copy.landing.processSavedSample}
-                    </span>
+                  <div className={styles.evidencePublishCard}>
+                    <div className={styles.evidenceRow}>
+                      <Badge tone="published">{copy.versions.publishedStatus}</Badge>
+                      <span className={styles.evidenceSaved}>
+                        {copy.landing.processSavedSample}
+                      </span>
+                    </div>
+                    <div className={styles.evidenceUrl}>
+                      <GlobeIcon size={16} aria-hidden="true" />
+                      <span>{copy.publish.publicUrlLabel}</span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -121,34 +158,55 @@ export default function LandingPage() {
             </h2>
             <p className={styles.sectionLead}>{copy.landing.templateIndexIntro}</p>
           </div>
-          <Link href="/templates" variant="inline">
+          <Link href="/templates" variant="ctaSecondary">
             {copy.landing.templateIndexAll}
           </Link>
         </div>
-        <ol className={styles.indexList}>
-          {templateCatalog.map((template, index) => (
-            <li key={template.slug} className={styles.indexItem}>
-              <span className={styles.indexNumber} aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <div className={styles.indexText}>
-                <p className={styles.indexCategory}>{template.category}</p>
-                <h3 className={styles.indexTitle}>
-                  <Link href={`/templates/${template.slug}`} variant="inline">
-                    {template.name}
+        <ol className={styles.indexGrid}>
+          {templateCatalog.map((template) => {
+            const fieldCount = getTemplateFieldCount(template);
+            return (
+              <li key={template.slug} className={styles.indexCard}>
+                <div
+                  data-theme={template.document.theme}
+                  className={styles.indexThumb}
+                  aria-hidden="true"
+                >
+                  <div className={styles.indexThumbCanvas}>
+                    <span className={styles.thumbBarWide} />
+                    <span className={styles.thumbBarNarrow} />
+                    <span className={styles.thumbAccentBar} />
+                  </div>
+                </div>
+                <div className={styles.indexCardBody}>
+                  <div className={styles.indexMetaRow}>
+                    <span className={styles.indexCategory}>{template.category}</span>
+                    <span>
+                      {interpolate(copy.templates.pagesCount, {
+                        count: template.document.pages.length,
+                      })}
+                    </span>
+                    <span>
+                      {interpolate(copy.templates.fieldsCount, { count: fieldCount })}
+                    </span>
+                  </div>
+                  <h3 className={styles.indexTitle}>
+                    <Link href={`/templates/${template.slug}`} variant="inline" className={styles.cardLink}>
+                      {template.name}
+                    </Link>
+                  </h3>
+                  <p className={styles.indexDescription}>{template.description}</p>
+                  <Link
+                    href={`/templates/${template.slug}`}
+                    variant="subtle"
+                    className={styles.indexLink}
+                  >
+                    {copy.templates.detailLink}
                   </Link>
-                </h3>
-                <p className={styles.indexDescription}>{template.description}</p>
-              </div>
-              <Link
-                href={`/templates/${template.slug}`}
-                variant="subtle"
-                className={styles.indexLink}
-              >
-                {copy.templates.detailLink}
-              </Link>
-            </li>
-          ))}
+                </div>
+              </li>
+            );
+          })}
         </ol>
       </section>
 
@@ -160,8 +218,11 @@ export default function LandingPage() {
           <p className={styles.sectionLead}>{copy.landing.calmIntro}</p>
         </div>
         <div className={styles.calmPoints}>
-          {copy.landing.calmPoints.map((point) => (
+          {copy.landing.calmPoints.map((point, index) => (
             <div key={point.title} className={styles.calmPoint}>
+              <span className={styles.calmIcon} aria-hidden="true">
+                {calmIcons[index] ?? <Palette size={20} />}
+              </span>
               <h3 className={styles.calmPointTitle}>{point.title}</h3>
               <p className={styles.calmPointBody}>{point.body}</p>
             </div>

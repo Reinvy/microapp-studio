@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Ruang kerja">
+  <rect width="640" height="480" rx="28" fill="#EFECE8"/>
+  <rect x="56" y="62" width="528" height="356" rx="22" fill="#FFFFFF" stroke="#DCE0E8" stroke-width="3"/>
+  <path d="M56 84 A22 22 0 0 1 78 62 H562 A22 22 0 0 1 584 84 V108 H56 Z" fill="#1F242E"/>
+  <circle cx="86" cy="85" r="6" fill="#7A1F30"/>
+  <circle cx="106" cy="85" r="6" fill="#C99A8B"/>
+  <circle cx="126" cy="85" r="6" fill="#E8D5D9"/>
+  <rect x="56" y="108" width="128" height="310" fill="#F5F2EE"/>
+  <rect x="76" y="134" width="88" height="12" rx="6" fill="#7A1F30"/>
+  <rect x="76" y="164" width="70" height="10" rx="5" fill="#B8AFA6"/>
+  <rect x="76" y="188" width="78" height="10" rx="5" fill="#B8AFA6"/>
+  <rect x="76" y="212" width="60" height="10" rx="5" fill="#B8AFA6"/>
+
+  <rect x="210" y="134" width="170" height="92" rx="14" fill="#F5F6F8" stroke="#DCE0E8" stroke-width="2"/>
+  <rect x="228" y="152" width="64" height="10" rx="5" fill="#525866"/>
+  <rect x="228" y="174" width="90" height="26" rx="6" fill="#7A1F30"/>
+
+  <rect x="396" y="134" width="166" height="92" rx="14" fill="#7A1F30"/>
+  <rect x="414" y="152" width="70" height="10" rx="5" fill="#E8C7CE"/>
+  <rect x="414" y="174" width="98" height="26" rx="6" fill="#FFFFFF"/>
+
+  <rect x="210" y="246" width="352" height="14" rx="7" fill="#DCE0E8"/>
+  <rect x="210" y="274" width="352" height="48" rx="10" fill="#F5F6F8"/>
+  <rect x="226" y="292" width="150" height="12" rx="6" fill="#1F242E"/>
+  <rect x="210" y="334" width="352" height="48" rx="10" fill="#F5F6F8"/>
+  <rect x="226" y="352" width="120" height="12" rx="6" fill="#1F242E"/>
+  <rect x="488" y="342" width="58" height="32" rx="8" fill="#7A1F30"/>
+</svg>

@@ -10,7 +10,12 @@ export interface TableProps {
 
 export function Table({ label, children, className }: TableProps) {
   return (
-    <div className={cx(styles.tableWrap, className)}>
+    <div
+      className={cx(styles.tableWrap, className)}
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+    >
       <table className={styles.table} aria-label={label}>
         {children}
       </table>

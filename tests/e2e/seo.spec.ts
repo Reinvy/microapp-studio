@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { copy } from '@/lib/copy';
 import { TEMPLATE_SLUGS } from '@/modules/templates/catalog';
-import { loginWithMagicLink, uniqueEmail } from './helpers';
+import {
+  createAppFromTemplate,
+  loginWithMagicLink,
+  publishEditorApp,
+  uniqueEmail,
+} from './helpers';
 
 const INDEXABLE_ROUTES = [
   '/',
@@ -119,17 +124,9 @@ test.describe('metadata, robots, sitemap, legal pages, and noindex runtime', () 
     request,
   }) => {
     await loginWithMagicLink(page, uniqueEmail('seo-noindex'));
-    await page.goto('/studio/new?template=intake-klien');
-    await page.getByRole('button', { name: 'Gunakan template ini' }).click();
-    await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+    await createAppFromTemplate(page, 'intake-klien');
     const slug = `seo-noindex-${crypto.randomUUID().slice(0, 8)}`;
-    await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
-    const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
-    await review.getByLabel('Slug publik').fill(slug);
-    await review.getByRole('button', { name: 'Terbitkan sekarang', exact: true }).click();
-    await expect(review.getByText('Aplikasi berhasil diterbitkan')).toBeVisible({
-      timeout: 5_000,
-    });
+    await publishEditorApp(page, slug);
 
     const response = await request.get(`/a/${slug}`);
     expect(response.status()).toBe(200);

@@ -32,14 +32,24 @@ export default async function AppSettingsPage({ params }: AppSettingsPageProps) 
     if (result.code === 'NOT_FOUND') notFound();
     return (
       <div className={styles.settingsPage}>
-        <ErrorState title={actionErrorMessage(result.code)} />
+        <ErrorState
+          title={copy.appSettings.title}
+          description={actionErrorMessage(result.code)}
+          action={
+            <Link href={`/studio/${appId}/settings`} variant="ctaSecondary">
+              {copy.common.retry}
+            </Link>
+          }
+        />
       </div>
     );
   }
 
   const app = result.data;
   const publicUrl =
-    app.status === 'published' && app.slug ? `${getEnv().APP_URL}/a/${app.slug}` : null;
+    app.status === 'published' && app.slug
+      ? `${getEnv().APP_URL.replace(/\/+$/, '')}/a/${app.slug}`
+      : null;
 
   return (
     <div className={styles.settingsPage}>
@@ -66,7 +76,11 @@ export default async function AppSettingsPage({ params }: AppSettingsPageProps) 
           {copy.appSettings.themeHeading}
         </h2>
         <p className={styles.settingsText}>{copy.appSettings.themeHelp}</p>
-        <AppThemeForm appId={app.id} currentTheme={app.theme} />
+        <AppThemeForm
+          appId={app.id}
+          currentTheme={app.theme}
+          draftRevision={app.draftRevision}
+        />
       </section>
 
       <section className={styles.settingsSection} aria-labelledby="app-public-url-heading">
@@ -96,7 +110,7 @@ export default async function AppSettingsPage({ params }: AppSettingsPageProps) 
           {copy.appSettings.dangerHeading}
         </h2>
         <p className={styles.settingsText}>{copy.appSettings.dangerBody}</p>
-        <DeleteAppForm appId={app.id} />
+        <DeleteAppForm appId={app.id} expectedName={app.name} />
       </section>
     </div>
   );

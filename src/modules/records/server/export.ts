@@ -41,7 +41,18 @@ export async function openCsvExport(
     collection.key,
     options.now ?? new Date(),
   );
-  const headers = [...fields.map((field) => field.label), 'created_at'];
+  const usedLabels = new Set<string>();
+  const headers = fields.map((field) => {
+    let label = usedLabels.has(field.label) ? `${field.label} (${field.key})` : field.label;
+    let suffix = 2;
+    while (usedLabels.has(label)) {
+      label = `${field.label} (${field.key}) ${suffix}`;
+      suffix += 1;
+    }
+    usedLabels.add(label);
+    return label;
+  });
+  headers.push('created_at');
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

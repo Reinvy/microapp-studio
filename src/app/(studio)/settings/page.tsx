@@ -3,7 +3,13 @@ import { Button } from '@/components/ui/Button';
 import { copy } from '@/lib/copy';
 import { requireUserForPage } from '@/modules/accounts/server/session';
 import { loadStudioThemePreference } from '@/modules/accounts/server/accounts';
-import { DeleteAccountForm, StudioThemeForm, UpdateProfileForm } from './AccountForms.client';
+import { accountHasPassword } from '@/modules/accounts/server/password';
+import {
+  DeleteAccountForm,
+  SetPasswordForm,
+  StudioThemeForm,
+  UpdateProfileForm,
+} from './AccountForms.client';
 import { signOutAction } from './actions';
 import styles from '../studio/studio.module.css';
 
@@ -17,6 +23,7 @@ export const metadata: Metadata = {
 export default async function SettingsPage() {
   const user = await requireUserForPage('/settings');
   const studioTheme = await loadStudioThemePreference(user.id);
+  const hasPassword = await accountHasPassword(user.id);
 
   return (
     <div className={styles.settingsPage}>
@@ -45,6 +52,16 @@ export default async function SettingsPage() {
         <StudioThemeForm currentTheme={studioTheme} />
       </section>
 
+      <section className={styles.settingsSection} aria-labelledby="password-heading">
+        <h2 id="password-heading" className={styles.sectionTitle}>
+          {copy.settings.passwordHeading}
+        </h2>
+        <p className={styles.settingsText}>
+          {hasPassword ? copy.settings.passwordChangeHelp : copy.settings.passwordSetHelp}
+        </p>
+        <SetPasswordForm hasPassword={hasPassword} />
+      </section>
+
       <section className={styles.settingsSection} aria-labelledby="session-heading">
         <h2 id="session-heading" className={styles.sectionTitle}>
           {copy.settings.sessionHeading}
@@ -64,7 +81,7 @@ export default async function SettingsPage() {
           {copy.settings.dangerHeading}
         </h2>
         <p className={styles.settingsText}>{copy.settings.dangerBody}</p>
-        <DeleteAccountForm />
+        <DeleteAccountForm expectedEmail={user.email} />
       </section>
     </div>
   );

@@ -2,30 +2,26 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
   appRecordCount,
+  closePublishReview,
+  createAppFromTemplate,
   latestAppRecord,
   loginWithMagicLink,
+  publishEditorApp,
   uniqueEmail,
 } from './helpers';
-import { copy } from '@/lib/copy';
-import { interpolate } from '@/lib/copy';
+import { copy, interpolate } from '@/lib/copy';
 
-async function createTemplateApp(page: Page): Promise<string> {
-  await page.goto('/studio/new?template=intake-klien');
-  await page.getByRole('button', { name: 'Gunakan template ini' }).click();
-  await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
-  return page.url().split('/').pop() ?? '';
+async function openCollectionsManager(page: Page) {
+  await page.getByRole('button', { name: 'Data', exact: true }).click();
+  const panel = page.locator('[data-testid="collections-panel"]');
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
-async function publishFromEditor(page: Page, slug: string): Promise<void> {
-  await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
-  await expect(review).toBeVisible();
-  const slugInput = review.getByLabel('Slug publik');
-  if ((await slugInput.getAttribute('readonly')) === null) {
-    await slugInput.fill(slug);
-  }
-  await review.getByRole('button', { name: 'Terbitkan sekarang', exact: true }).click();
-  await expect(review.getByText(copy.publish.publishedHeading)).toBeVisible({ timeout: 5_000 });
+async function waitSaved(page: Page): Promise<void> {
+  await expect(page.locator('header').getByRole('status')).toHaveText('Tersimpan', {
+    timeout: 8_000,
+  });
 }
 
 test.describe('publish and public runtime', () => {
@@ -36,38 +32,35 @@ test.describe('publish and public runtime', () => {
     const ownerEmail = uniqueEmail('publish-owner');
     await loginWithMagicLink(page, ownerEmail);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    const appId = await createTemplateApp(page);
+    const appId = await createAppFromTemplate(page, 'intake-klien');
 
-    await page.getByRole('button', { name: 'Kelola koleksi', exact: true }).first().click();
-    const collections = page.getByRole('dialog', { name: 'Kelola koleksi' });
+    const collections = await openCollectionsManager(page);
+    await collections.getByRole('button', { name: 'Buka koleksi Intake Klien' }).click();
     await collections.getByLabel('Dapat dibaca publik').check();
-    await expect(
-      collections.getByText(
-        'Koleksi ini dapat dibaca publik di aplikasi. Jangan menyimpan data sensitif.',
-      ),
-    ).toBeVisible();
-    await collections.getByRole('button', { name: 'Tutup panel' }).click();
-    await expect(page.locator('header').getByRole('status')).toHaveText('Tersimpan', {
-      timeout: 5_000,
-    });
+    await expect(collections.getByText(copy.canvas.dataPanel.publicReadWarningOn)).toBeVisible();
+    await waitSaved(page);
 
     await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
-    const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
+    const review = page.getByRole('dialog', { name: 'Tinjau & terbitkan' });
     await expect(review).toBeVisible();
-    const slugInput = review.getByLabel('Slug publik');
+    const slugInput = review.locator('#publish-slug-input');
     await expect(slugInput).toHaveValue('intake-klien');
     await expect(slugInput).not.toHaveAttribute('readonly', '');
-    await expect(
-      review.getByText('Koleksi dapat dibaca publik: Intake Klien. Pastikan tidak ada data sensitif.'),
-    ).toBeVisible();
-    await expect(review.getByText(copy.editor.review.readyHeading)).toBeVisible();
+    await expect(review.getByText(copy.canvas.publish.publicReadHeading)).toBeVisible();
+    await expect(review.getByText('Intake Klien').first()).toBeVisible();
+    await expect(review.getByText(copy.canvas.publish.validationReady)).toBeVisible();
 
+    const publishButton = review.getByRole('button', {
+      name: copy.canvas.publish.submit,
+      exact: true,
+    });
     await slugInput.fill('studio');
+    await publishButton.click();
     await expect(review.getByText(copy.publish.slugReserved)).toBeVisible();
     await slugInput.fill('Bad Slug');
+    await publishButton.click();
     await expect(review.getByText(copy.publish.slugInvalid)).toBeVisible();
     await slugInput.fill('intake-klien-demo');
-    await expect(review.getByText(copy.publish.slugInvalid)).toBeHidden();
 
     let publishPosts = 0;
     await page.route('**/*', async (route) => {
@@ -77,29 +70,33 @@ test.describe('publish and public runtime', () => {
       }
       await route.continue();
     });
-    await review.getByRole('button', { name: 'Terbitkan sekarang', exact: true }).click();
+    await publishButton.click();
     const publishingButton = review.getByRole('button', {
-      name: copy.publish.publishing,
+      name: copy.canvas.publish.publishing,
       exact: true,
     });
     await expect(publishingButton).toBeDisabled();
     await expect(publishingButton).toHaveAttribute('data-loading', 'true');
-    await expect(review.getByText(copy.publish.publishedHeading)).toBeVisible({ timeout: 5_000 });
+    await expect(review.getByText(copy.canvas.publish.successTitle)).toBeVisible({
+      timeout: 8_000,
+    });
     await page.unroute('**/*');
     expect(publishPosts).toBeGreaterThanOrEqual(1);
 
     const origin = new URL(page.url()).origin;
-    await expect(review.locator('code').filter({ hasText: `${origin}/a/intake-klien-demo` })).toBeVisible();
-    await expect(review.getByRole('link', { name: 'Buka aplikasi', exact: true })).toHaveAttribute(
-      'href',
-      '/a/intake-klien-demo',
+    await expect(review.locator('input[data-public-url]')).toHaveValue(
+      `${origin}/a/intake-klien-demo`,
     );
-    await expect(review.getByRole('link', { name: 'Lihat versi', exact: true })).toHaveAttribute(
-      'href',
-      `/studio/${appId}/versions`,
-    );
-    await review.getByRole('button', { name: 'Salin', exact: true }).click();
-    await expect(review.getByRole('button', { name: 'Tersalin', exact: true })).toBeVisible();
+    await expect(
+      review.getByRole('link', { name: copy.canvas.publish.openApp, exact: true }),
+    ).toHaveAttribute('href', '/a/intake-klien-demo');
+    await expect(
+      review.getByRole('link', { name: copy.canvas.publish.viewVersions, exact: true }),
+    ).toHaveAttribute('href', `/studio/${appId}/versions`);
+    await review.getByRole('button', { name: copy.canvas.publish.copyUrl, exact: true }).click();
+    await expect(
+      review.getByRole('button', { name: copy.canvas.publish.copied, exact: true }),
+    ).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       `${origin}/a/intake-klien-demo`,
     );
@@ -109,11 +106,12 @@ test.describe('publish and public runtime', () => {
 
     await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
     await expect(review).toBeVisible();
-    const readOnlySlug = review.getByLabel('Slug publik');
+    const readOnlySlug = review.locator('#publish-slug-input');
     await expect(readOnlySlug).toHaveValue('intake-klien-demo');
     await expect(readOnlySlug).toHaveAttribute('readonly', '');
-    await expect(review.getByText(copy.publish.slugReadOnly)).toBeVisible();
-    await review.getByRole('button', { name: 'Tutup', exact: true }).click();
+    await expect(review.getByText(copy.canvas.publish.slugReadonlyHelp)).toBeVisible();
+    await review.getByRole('button', { name: 'Tutup panel' }).click();
+    await expect(review).toBeHidden();
 
     const visitorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const visitor = await visitorContext.newPage();
@@ -145,9 +143,7 @@ test.describe('publish and public runtime', () => {
     await visitor.getByRole('link', { name: 'Kembali ke formulir' }).click();
     await expect(visitor).toHaveURL(/\/a\/intake-klien-demo$/);
 
-    expect(
-      (await visitor.goto('/a/intake-klien-demo/tidak-ada'))?.status(),
-    ).toBe(404);
+    expect((await visitor.goto('/a/intake-klien-demo/tidak-ada'))?.status()).toBe(404);
     expect((await visitor.goto('/a/slug-tidak-ada'))?.status()).toBe(404);
     await visitor.goto('/a/intake-klien-demo');
 
@@ -205,23 +201,34 @@ test.describe('publish and public runtime', () => {
     browser,
   }) => {
     await loginWithMagicLink(page, uniqueEmail('publish-versions'));
-    const appId = await createTemplateApp(page);
-    await publishFromEditor(page, 'versi-flow');
-    const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
-    await review.getByRole('button', { name: 'Tutup', exact: true }).click();
+    const appId = await createAppFromTemplate(page, 'intake-klien');
+    const slug = `versi-flow-${crypto.randomUUID().slice(0, 6)}`;
+    await publishEditorApp(page, slug);
+    await closePublishReview(page);
 
-    await page.getByLabel('Judul halaman').fill('Versi Dua');
-    await expect(page.locator('header').getByRole('status')).toHaveText('Tersimpan', {
-      timeout: 5_000,
-    });
-    await publishFromEditor(page, 'versi-flow');
-    await expect(review.getByText(interpolate(copy.publish.versionLabel, { version: 2 }))).toBeVisible();
-    await review.getByRole('button', { name: 'Tutup', exact: true }).click();
+    // Edit the H1 heading node directly on the canvas.
+    const canvasHeading = page
+      .getByTestId('editor-canvas')
+      .locator('[data-node-type="heading"]')
+      .filter({ hasText: 'Intake Klien' })
+      .first();
+    await canvasHeading.click();
+    const inspector = page.locator('aside[aria-label="Atur"]');
+    await expect(inspector.getByLabel('Teks judul')).toBeVisible();
+    await inspector.getByLabel('Teks judul').fill('Versi Dua');
+    await waitSaved(page);
+
+    await publishEditorApp(page, slug);
+    const review = page.getByRole('dialog', { name: 'Tinjau & terbitkan' });
+    await expect(
+      review.getByText(interpolate(copy.canvas.publish.successBody, { version: 2 })),
+    ).toBeVisible();
+    await closePublishReview(page);
 
     const visitorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const visitor = await visitorContext.newPage();
-    await visitor.goto('/a/versi-flow');
-    await expect(visitor.getByRole('heading', { level: 1, name: 'Versi Dua' })).toBeVisible();
+    await visitor.goto(`/a/${slug}`);
+    await expect(visitor.getByRole('heading', { name: 'Versi Dua' }).first()).toBeVisible();
 
     await page.goto(`/studio/${appId}/versions`);
     await expect(page.getByRole('heading', { level: 1, name: 'Versi aplikasi' })).toBeVisible();
@@ -230,7 +237,7 @@ test.describe('publish and public runtime', () => {
     await expect(page.getByText('Terbit saat ini')).toHaveCount(1);
 
     const versionOne = page.locator('li').filter({ hasText: 'Versi 1' }).last();
-    await versionOne.getByRole('button', { name: 'Pulihkan ke draft' }).click();
+    await versionOne.getByRole('button', { name: 'Pulihkan ke draft', exact: true }).click();
     const restoreDialog = page.getByRole('dialog', { name: 'Pulihkan versi 1 ke draft?' });
     await expect(restoreDialog).toBeVisible();
     await restoreDialog.getByRole('button', { name: 'Pulihkan', exact: true }).click();
@@ -238,11 +245,12 @@ test.describe('publish and public runtime', () => {
     await expect(restoreDialog).toBeHidden();
 
     await visitor.reload();
-    await expect(visitor.getByRole('heading', { level: 1, name: 'Versi Dua' })).toBeVisible();
+    await expect(visitor.getByRole('heading', { name: 'Versi Dua' }).first()).toBeVisible();
 
     await page.goto(`/studio/${appId}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Intake Klien' })).toBeVisible();
-    await expect(page.getByLabel('Judul halaman')).toHaveValue('Intake Klien');
+    await expect(
+      page.getByRole('heading', { name: 'Intake Klien' }).first(),
+    ).toBeVisible();
 
     await page.goto(`/studio/${appId}/versions`);
     await page.getByRole('button', { name: 'Batalkan terbit', exact: true }).click();
@@ -255,10 +263,12 @@ test.describe('publish and public runtime', () => {
     await expect(page.getByRole('heading', { level: 3, name: 'Versi 2' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Versi 1' })).toBeVisible();
 
-    expect((await visitor.goto('/a/versi-flow'))?.status()).toBe(404);
+    expect((await visitor.goto(`/a/${slug}`))?.status()).toBe(404);
     await visitorContext.close();
 
     await page.goto(`/studio/${appId}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Intake Klien' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Intake Klien' }).first(),
+    ).toBeVisible();
   });
 });

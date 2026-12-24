@@ -1,3 +1,6 @@
+> **ARSIP HISTORIS v4.0.0 — BUKAN BUKTI UNTUK v5.**
+> Dokumen di bawah ini mencatat verifikasi pada tag `v4.0.0` (commit `71608fe`, 2026-12-17) untuk spesifikasi v4 (tanpa kanvas bebas, default tema Studio `system`, public Lacquer). Sebagian skor/klaimnya telah dikoreksi oleh audit menyeluruh menjelang v5 (lihat [AUDIT-V5.md](AUDIT-V5.md)): misalnya P0 kebocoran rekaman privat ke payload RSC, bypass rate limit magic link via endpoint HTTP Better Auth, variabel CSS tak terdefinisi, nama font Geist yang salah, preview 390 px tidak responsif, CTA template untuk user login, dan tombol hapus yang aktif sebelum cocok. Hasil gate untuk kode v5 dicatat di bagian **Bukti Verifikasi v5** yang diisi hanya setelah gate benar-benar dijalankan.
+
 # Acceptance - MicroApp Studio v4.0.0
 
 Dokumen ini adalah bukti acceptance final Stage 9. Semua hasil di bawah dijalankan ulang setelah clean install dari commit terverifikasi `18b6dfe` pada branch `rewrite/v4`; rilis ini diberi tag `v4.0.0`.
@@ -189,3 +192,86 @@ Kolom Commit adalah commit implementasi/verifikasi tempat bukti dijalankan; Stag
 | NFR-OPS-01 | 1 | `20564e3` | `tests/unit/env.test.ts`, `Dockerfile`, `compose.yaml`, `.github/workflows/ci.yml`, `/api/health` | Lulus lokal: scripts/env/CI job lengkap, Dockerfile multi-stage Node 24 non-root standalone, health 200; clean install + langkah CI setara dijalankan |
 | NFR-OPS-02 | 8 | `18b6dfe` | `tests/integration/health-logging.test.ts`, `docs/OPERATIONS.md` | Lulus: `/api/health` no-store, log JSON ter-redaksi, `onRequestError`, runbook deploy/rollback/restore/rotasi/insiden |
 | NFR-MAINT-01 | 9 | `v4.0.0` | `docs/quality/UI-AUDIT.md`, dokumen ini, tag `v4.0.0` | Lulus: clean install dan seluruh gate final lulus; audit final tanpa P0/P1 terbuka; tag `v4.0.0` dibuat dan di-push |
+
+---
+
+# Bukti Verifikasi v5 — Kanvas Komponen Responsif (`feat/v5-canvas-studio`)
+
+Dijalankan **2026-12-24 (WIB)** terhadap working tree v5 pada branch `feat/v5-canvas-studio` (belum di-commit/di-tag sesuai instruksi pengguna). Seluruh angka di bawah berasal dari perintah yang benar-benar dijalankan pada kode v5; tabel v4 di atas tetap arsip historis dan tidak dipakai ulang sebagai bukti v5.
+
+Lingkungan: Linux, Node **v24.24.0**, npm **11.21.3**, Podman **5.8.11**, PostgreSQL **16.15** (container `microapp-studio_db_1`, host port 5433), Next.js **16.5.3** (Turbopack).
+
+## V5-1. Gate utama
+
+| Gate | Perintah | Hasil aktual |
+|---|---|---|
+| TypeScript | `npm run typecheck` | **Lulus**, exit 0 |
+| Lint | `npm run lint` | **Lulus**, exit 0 |
+| Unit + integration + security | `npm run test` | **33 file, 245 test lulus**, exit 0 (54,33 s; termasuk `tests/integration/public-read.test.ts` baru) |
+| Build produksi | `npm run build` | **Lulus**, exit 0; seluruh route dinamis (`ƒ`) kecuali `/icon.svg` statis |
+| Budget JavaScript | `node scripts/check-budget.mjs` | **Lulus**, exit 0 (rincian V5-2) |
+| E2E Chromium + axe | `E2E_PORT=3210 npm run test:e2e` | **69 test lulus** (1,9 m), exit 0; 0 gagal/flaky (rincian V5-4) |
+| Load test | `npm run load:test` (durasi default 30 s) | **Lulus**, exit 0 (rincian V5-3) |
+| Migrasi DB lokal | `npm run db:migrate` | **Lulus**, 3 migrasi terpasang (`0000`, `0001`, `0002_v5_light_theme_nullable_record_version.sql`) |
+| Container image | `podman build --format docker -t microapp-studio:v5-verify .` | **Lulus**, exit 0; image standalone non-root (`nextjs`), `HEALTHCHECK` dipertahankan |
+| Migrasi di dalam image | `podman run --rm --network host -e DATABASE_URL=... microapp-studio:v5-verify node scripts/migrate.mjs` | **Lulus**, exit 0 pada DB baru; **8 tabel**, **3 migrasi**, `user.studio_theme` default `'light'`, `app_records.version_id` nullable; dijalankan ulang tetap exit 0 (idempoten) |
+| Smoke container | `/api/health` dan `/` pada container | `/api/health` **200**; `/` **200** dengan `data-theme="light"`, header keamanan lengkap, dan CSP `script-src 'self' 'nonce-...'` unik |
+
+Catatan: `next start` mencetak peringatan bahwa konfigurasi `output: standalone` menyarankan `node .next/standalone/server.js`; server tetap berjalan normal untuk E2E, sedangkan image container menjalankan `node server.js` standalone.
+
+## V5-2. Budget JavaScript (gzip) dan pengukuran HTML produksi
+
+Diukur dari manifest build produksi Next 16 Turbopack (`*_client-reference-manifest.js` per route + `rootMainFiles` dari `build-manifest.json`) memakai `node scripts/check-budget.mjs`. Baseline chunk statik ringan `/privacy` = **45,1 KB**; runtime bersama `rootMainFiles` (5 file) = **130,0 KB**.
+
+| Route | Chunk statik route (KB) | Delta di atas baseline (KB) | Total upper-bound + runtime (KB) | Anggaran (total / delta) | Hasil |
+|---|---:|---:|---:|---|---|
+| `/` | 47,7 | 2,6 | 177,7 | ≤250 / ≤45 | Lulus |
+| `/templates` | 47,4 | 2,2 | 177,4 | ≤250 / ≤45 | Lulus |
+| `/templates/[slug]` | 47,3 | 2,2 | 177,4 | ≤250 / ≤45 | Lulus |
+| `/login` | 48,1 | 2,9 | 178,1 | ≤250 / ≤45 | Lulus |
+| `/a/[slug]` | 112,3 | 67,2 | 242,4 | ≤260 / ≤80 | Lulus |
+| `/studio/[appId]` | 185,4 | 140,3 | 315,4 | ≤520 / ≤165 | Lulus |
+
+Verifikasi pelengkap: pemindaian langsung `<script src>` pada HTML produksi (`next start`) menghitung total JS gzip yang benar-benar dirujuk halaman publik: `/` **216,3 KB**, `/templates` **216,0 KB**, `/templates/intake-klien` **216,0 KB**, `/login` **216,7 KB**, `/privacy` **213,8 KB** (rootMain 130,0 KB; 12–13 file script per halaman). Demo hidup di halaman marketing dimuat lazy (`next/dynamic`, `ssr:false`) sehingga renderer tidak lagi masuk bundle awal (sebelum optimasi: 276,7 KB).
+
+## V5-3. Load test (30 detik)
+
+Dijalankan pada build produksi final, DB terisolasi `microapp_studio_load_test` (bukan DB dev/`_test` bersama), port `3102`, `LOAD_TEST_PORT=3102 npm run load:test` dengan durasi default 30 s. Fixture: 3.000 baris privat sentinel pada koleksi tak dirujuk + 1 form publik.
+
+- Preflight: `/a/load-test` sehat; **sentinel privat tidak muncul** di HTML/RSC; 1 kiriman aksi server berhasil tersimpan (1 baris).
+- **GET `/a/load-test` 20 rps**: 600 request, 0 error, 0 timeout, 600× HTTP 200 (0 non-2xx/5xx), **p95 0 ms, p99 164 ms** (ambang ≤500/≤800 ms).
+- **POST `/a/load-test` 5 rps (120 IP terdistribusi)**: 150 request, 0 error, 0 timeout, 150× HTTP 200, **p95 0 ms, p99 125 ms**, **150 baris tersimpan** (100% dari respons 2xx).
+- Cleanup fixture berjalan; `load:test PASSED`.
+- Catatan: percobaan pertama yang berjalan bersamaan dengan proses Chromium/axe berat dari sesi lain sempat gagal (p99 1989 ms, 5 timeout); pengukuran ulang terisolasi di atas lulus penuh.
+
+## V5-4. Cakupan E2E final (69 test, Chromium)
+
+| Spec | Jumlah lulus | Fokus |
+|---|---:|---|
+| `tests/e2e/a11y.spec.ts` | 19 | axe 0 critical/serious: publik 1440/390, Studio/auth, editor 1440/390, editor tablet 768, aplikasi publik 1440/390 + versi terbit |
+| `tests/e2e/canvas.spec.ts` (baru) | 7 | Pencarian & preset palet, drag-drop palet ke kanvas, operasi Lapisan (rename/urut/duplikat/bungkus/kunci/sembunyi/hapus), posisi bebas: drag pointer + snap 8px, resize handle, nudge tombol/keyboard/field numerik, tab Desain (tipografi, warna hex + indikator kontras AA, override tablet, reset), tema cepat + override merek + peringatan kontras + persistensi, inline edit (Enter/Escape), multi-select Shift + align + undo, shortcut duplikat/salin/tempel/hapus/undo, toggle grid/snap/penggaris/zoom |
+| `tests/e2e/editor.spec.ts` | 5 | Shell & panel responsif, insert palet + autosave + reload, koleksi + form + blokir publish referensi rusak, konflik dua tab + muat versi terbaru, pratinjau lokal tanpa tulis DB |
+| `tests/e2e/publish-run.spec.ts` | 2 | Review/slug/loading/sukses/klipboard, navigasi & submit publik, versi ≥1 + restore + batal terbit 404 |
+| `tests/e2e/password-auth.spec.ts` + `auth-studio.spec.ts` | 8 | Daftar/masuk/keluar email+kata sandi, validasi & duplikat, ganti kata sandi, fallback magic link, `next` aman, gate Studio, tema/akun |
+| `tests/e2e/landing.spec.ts` + `templates.spec.ts` | 8 | Landing SSR, demo tab interaktif tanpa tulis, tanpa overflow 390, galeri 6 template + detail + 404 |
+| `tests/e2e/records.spec.ts` | 2 | CRUD rekaman, validasi, cari, kartu mobile, CSV unduh, pagination 50 terbaru |
+| `tests/e2e/security.spec.ts` + `errors.spec.ts` | 7 | Nonce unik + header keamanan tiap route termasuk 404, hidrasi tanpa error CSP, route asing 404 Indonesia, error boundary + pemulihan |
+| `tests/e2e/seo.spec.ts` | 4 | Metadata unik/canonical absolut/OG, robots + sitemap 10 URL, halaman legal faktual, noindex `/a/**` |
+| `tests/e2e/keyboard-reduced-motion.spec.ts` | 6 | Magic link keyboard-only, focus ring 2px/offset 2px, zoom 200% tanpa clipping, target 44px, undo/redo/Ctrl+S editor, reduced motion |
+| `tests/e2e/public-privacy.spec.ts` (baru) | 1 | Rekaman privat yang di-seed ke koleksi `publicRead: false` **tidak muncul** di HTML maupun payload RSC `/a/[slug]` |
+
+Bukti P0 privasi tambahan pada level integration: `tests/integration/public-read.test.ts` (2 test) memverifikasi `loadPublicPageData` hanya memuat koleksi `publicRead: true` yang direferensikan node terlihat di halaman aktif, menghormati `LIMIT`, memproyeksikan hanya kolom yang diizinkan (email tidak dikirim), serta tidak pernah mengembalikan baris koleksi privat, node tersembunyi, node halaman lain, atau data aplikasi lain.
+
+## V5-5. Perbaikan produk yang ditemukan saat verifikasi v5
+
+- **Drag posisi bebas**: node berposisi bebas kini digeser lewat pointer berdasarkan delta pointer ÷ zoom dengan snap grid 8px (command murni `movePositionedComponentsCommand`, diuji unit di `tests/unit/canvas-commands.test.ts`); node alur tetap memakai jalur reorder + indikator drop.
+- **Handle overlay dapat di-pointer**: `.overlayLayer` memakai `pointer-events: none`, sehingga handle drag dan resize sebelumnya tidak menerima pointer; kedua lapisan handle kini mengaktifkan `pointer-events: auto` (diverifikasi oleh drag & resize E2E).
+- **Dockerfile**: `ENV EMAIL_FROM="..."` dikutip agar valid untuk parser Podman/BuildKit; runner menyalin `drizzle/`, `scripts/migrate.mjs`, `drizzle-orm`, dan `postgres` untuk migrasi di dalam image.
+- **Perbaikan lain yang ikut diverifikasi**: pesan pengaturan aplikasi, aksesibilitas halaman versi, serta penyesuaian tema/kontras yang terungkap oleh axe E2E.
+
+## V5-6. Catatan keterbatasan (jujur)
+
+- Working tree **belum di-commit, di-push, atau di-tag** (sesuai instruksi); gate di atas adalah bukti kandidat rilis pada working tree, bukan tag rilis.
+- Skor **Lighthouse v5 belum diukur ulang** pada pass ini (tooling Lighthouse tidak dijalankan); angka Lighthouse di bagian v4 adalah arsip historis. Gate performa v5 yang terukur: budget manifest, pengukuran script HTML produksi, dan load test di atas, ditambah axe 0 critical/serious via Playwright.
+- E2E v5 dijalankan pada **Chromium** (sesuai `playwright.config.ts`); smoke lintas-browser Firefox/WebKit dan perangkat iOS fisik tidak dijalankan ulang pada pass ini.
+- Pemindaian axe dijalankan untuk route dan state yang dicakup `tests/e2e/a11y.spec.ts`; kontrol manual moderate di luar cakupan otomatis tidak diklaim.

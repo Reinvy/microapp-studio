@@ -85,17 +85,40 @@ describe('PostgreSQL fixed-window rate limits', () => {
     expect(normalizeEmail('  User@Example.COM ')).toBe('user@example.com');
   });
 
-  it('enforces 20 magic-link requests per hour per first X-Forwarded-For IP', async () => {
-    const headers = new Headers({ 'x-forwarded-for': '203.0.113.50, 10.0.0.1' });
-    expect(getClientIp(headers)).toBe('203.0.113.50');
+  it('extracts client IP from X-Real-IP or rightmost valid XFF hop and ignores spoofed leftmost chains', async () => {
+    expect(getClientIp(new Headers({ 'x-forwarded-for': '203.0.113.50, 10.0.0.1' }))).toBe(
+      '10.0.0.1',
+    );
+    expect(
+      getClientIp(
+        new Headers({
+          'x-real-ip': '198.51.100.77',
+          'x-forwarded-for': '203.0.113.50, 10.0.0.1',
+        }),
+      ),
+    ).toBe('198.51.100.77');
     expect(getClientIp(new Headers())).toBe('unknown');
-    expect(getClientIp(new Headers({ 'x-forwarded-for': ' , 10.0.0.1' }))).toBe('unknown');
+    expect(getClientIp(new Headers({ 'x-forwarded-for': ' , unknown ' }))).toBe('unknown');
+    expect(
+      getClientIp(
+        new Headers({
+          'x-real-ip': 'not an ip',
+          'x-forwarded-for': 'spoofed, garbage;value, 10.0.0.2',
+        }),
+      ),
+    ).toBe('10.0.0.2');
+    expect(getClientIp(new Headers({ 'x-forwarded-for': '1.2.3.4, invalid' }))).toBe('1.2.3.4');
+  });
 
+  it('enforces 20 magic-link requests per hour on the trusted IP even when leftmost XFF is spoofed', async () => {
     let lastAllowed = true;
     for (let index = 0; index < 20; index += 1) {
       const result = await consumeMagicLinkRateLimits({
         email: `bulk-${index}@example.com`,
-        headers,
+        headers: new Headers({
+          'x-real-ip': '203.0.113.50',
+          'x-forwarded-for': `192.0.2.${index}, 10.0.0.1`,
+        }),
         now: NOW,
       });
       lastAllowed = result.allowed;
@@ -103,7 +126,10 @@ describe('PostgreSQL fixed-window rate limits', () => {
     expect(lastAllowed).toBe(true);
     const limited = await consumeMagicLinkRateLimits({
       email: 'bulk-21@example.com',
-      headers,
+      headers: new Headers({
+        'x-real-ip': '203.0.113.50',
+        'x-forwarded-for': '198.51.100.200',
+      }),
       now: NOW,
     });
     expect(limited.allowed).toBe(false);

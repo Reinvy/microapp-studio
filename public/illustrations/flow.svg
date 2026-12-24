@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Aliran koneksi">
+  <rect width="640" height="480" rx="28" fill="#F5F6F8"/>
+  <path d="M172 160 C290 160 280 320 448 320" fill="none" stroke="#7A1F30" stroke-width="10" stroke-linecap="round"/>
+  <path d="M172 240 C260 240 300 240 448 240" fill="none" stroke="#525866" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+  <path d="M172 320 C250 320 330 170 448 160" fill="none" stroke="#C99A8B" stroke-width="8" stroke-linecap="round"/>
+
+  <rect x="76" y="124" width="96" height="72" rx="20" fill="#FFFFFF" stroke="#7A1F30" stroke-width="4"/>
+  <circle cx="124" cy="160" r="16" fill="#7A1F30"/>
+  <rect x="76" y="204" width="96" height="72" rx="20" fill="#FFFFFF" stroke="#DCE0E8" stroke-width="4"/>
+  <circle cx="124" cy="240" r="14" fill="#525866"/>
+  <rect x="76" y="284" width="96" height="72" rx="20" fill="#FFFFFF" stroke="#DCE0E8" stroke-width="4"/>
+  <circle cx="124" cy="320" r="14" fill="#C99A8B"/>
+
+  <rect x="448" y="124" width="116" height="72" rx="36" fill="#7A1F30"/>
+  <circle cx="488" cy="160" r="14" fill="#FFFFFF"/>
+  <rect x="448" y="204" width="116" height="72" rx="36" fill="#1F242E"/>
+  <circle cx="488" cy="240" r="12" fill="#FFFFFF"/>
+  <rect x="448" y="284" width="116" height="72" rx="36" fill="#FFFFFF" stroke="#7A1F30" stroke-width="4"/>
+  <circle cx="488" cy="320" r="14" fill="#7A1F30"/>
+</svg>

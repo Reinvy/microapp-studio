@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { copy } from '@/lib/copy';
 import { cx } from './cx';
@@ -22,31 +22,84 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
+const AUTO_DISMISS_MS = 4500;
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastItem | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const startedAtRef = useRef(0);
+  const remainingRef = useRef(AUTO_DISMISS_MS);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const startTimer = useCallback(
+    (duration: number) => {
+      clearTimer();
+      remainingRef.current = duration;
+      startedAtRef.current = Date.now();
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        setToast(null);
+      }, duration);
+    },
+    [clearTimer],
+  );
+
+  const pauseTimer = useCallback(() => {
+    if (timerRef.current === null) return;
+    const elapsed = Date.now() - startedAtRef.current;
+    remainingRef.current = Math.max(0, remainingRef.current - elapsed);
+    clearTimer();
+  }, [clearTimer]);
+
+  const resumeTimer = useCallback(() => {
+    if (timerRef.current !== null) return;
+    if (remainingRef.current <= 0) {
+      setToast(null);
+      return;
+    }
+    startTimer(remainingRef.current);
+  }, [startTimer]);
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+    if (!toast) {
+      clearTimer();
+      return;
+    }
+    startTimer(AUTO_DISMISS_MS);
+    return clearTimer;
+  }, [toast, startTimer, clearTimer]);
 
   const showToast = (message: string, tone: ToastTone = 'info') => {
     setToast({ id: Date.now(), message, tone });
   };
+
+  const isAlert = toast?.tone === 'error';
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
       <div
         className={styles.toastRegion}
-        role="status"
-        aria-live="polite"
+        role={isAlert ? 'alert' : 'status'}
+        aria-live={isAlert ? 'assertive' : 'polite'}
         aria-atomic="true"
         aria-label={copy.primitives.toastRegionLabel}
       >
         {toast ? (
-          <div className={cx(styles.toast)} data-tone={toast.tone}>
+          <div
+            className={cx(styles.toast)}
+            data-tone={toast.tone}
+            onMouseEnter={pauseTimer}
+            onMouseLeave={resumeTimer}
+            onFocus={pauseTimer}
+            onBlur={resumeTimer}
+          >
             <span className={styles.toastMessage}>{toast.message}</span>
             <IconButton label={copy.primitives.closeNotification} onClick={() => setToast(null)}>
               <CloseIcon />

@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { ensureTestEnvLoaded } from './tests/helpers/test-env';
@@ -6,10 +5,11 @@ import { parseEnv } from './src/lib/env';
 
 ensureTestEnvLoaded();
 const env = parseEnv({ ...process.env, NODE_ENV: 'test' });
-const port = Number(process.env.E2E_PORT ?? env.PORT);
-const baseURL = process.env.E2E_BASE_URL ?? (process.env.E2E_PORT ? `http://localhost:${port}` : env.APP_URL);
+const explicitBaseUrl = process.env.E2E_BASE_URL;
+const derivedPort = explicitBaseUrl ? Number(new URL(explicitBaseUrl).port || 80) : env.PORT;
+const port = Number(process.env.E2E_PORT ?? derivedPort);
+const baseURL = explicitBaseUrl ?? `http://localhost:${port}`;
 const emailOutboxDir = resolve(process.cwd(), '.tmp/email-outbox');
-mkdirSync(emailOutboxDir, { recursive: true });
 
 const serverEnv: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {
@@ -49,7 +49,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run start',
+    command: `npm run start -- -p ${port}`,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 120_000,

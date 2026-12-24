@@ -8,16 +8,27 @@ export interface ErrorStateProps {
   description?: string;
   action?: ReactNode;
   errorId?: string;
+  icon?: ReactNode;
+  headingLevel?: 1 | 2;
   className?: string;
 }
 
-export function ErrorState({ title, description, action, errorId, className }: ErrorStateProps) {
+export function ErrorState({
+  title,
+  description,
+  action,
+  errorId,
+  icon,
+  headingLevel = 2,
+  className,
+}: ErrorStateProps) {
+  const HeadingTag = headingLevel === 1 ? 'h1' : 'h2';
   return (
     <section className={cx(styles.state, styles.errorState, className)} role="alert">
       <span className={styles.stateIcon} aria-hidden="true">
-        <AlertTriangleIcon />
+        {icon ?? <AlertTriangleIcon size={24} />}
       </span>
-      <h2 className={styles.stateTitle}>{title}</h2>
+      <HeadingTag className={styles.stateTitle}>{title}</HeadingTag>
       {description ? <p className={styles.stateDescription}>{description}</p> : null}
       {errorId ? <p className={styles.errorId}>{errorId}</p> : null}
       {action ? <div className={styles.stateAction}>{action}</div> : null}

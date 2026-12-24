@@ -1,5 +1,66 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.editorShell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.editorMain {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.skipLink {
+  position: fixed;
+  top: var(--space-8);
+  left: var(--space-8);
+  z-index: var(--z-overlay);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: var(--space-8) var(--space-16);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border: var(--border-width) solid var(--color-primary);
+  border-radius: var(--radius-8);
+  text-decoration: none;
+  transform: translateY(calc(-100% - var(--space-32)));
+  transition: transform var(--duration-micro) var(--ease-standard);
+}
+
+.skipLink:focus-visible {
+  transform: translateY(0);
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
 .header {
-  border-bottom: var(--border-width) solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  border-bottom: 2px solid var(--color-fg);
   background: var(--color-bg);
 }
 
@@ -8,22 +69,137 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-12);
+  gap: var(--space-12) var(--space-24);
   width: 100%;
-  max-width: var(--studio-max);
+  max-width: 1320px;
   margin: 0 auto;
-  padding: var(--space-12) var(--space-24);
+  padding: var(--space-12) var(--space-32);
 }
 
-.nav {
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-10);
+  font-family: var(--font-display);
+  font-size: var(--text-20);
+  font-weight: 400;
+  color: var(--color-fg);
+}
+
+.brandMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: var(--border-width) solid var(--color-fg);
+  border-radius: var(--radius-4);
+  background: var(--color-primary);
+  box-shadow: 2px 2px 0 var(--color-fg);
+  transform: rotate(-3deg);
+}
+
+.brandMarkInner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-on-primary);
+  border-radius: var(--radius-2);
+  border-right-width: 4px;
+}
+
+.navCluster {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-8) var(--space-20);
+}
+
+.nav,
+.appNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.appNav {
+  padding-left: var(--space-12);
+  border-left: var(--border-width) solid var(--color-border);
+}
+
+.navLink,
+.accountLink {
+  min-height: var(--target-min);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.navLink:hover,
+.accountLink:hover {
+  text-decoration: none;
+  background: var(--color-subtle);
+}
+
+.navLink[aria-current='page'],
+.accountLink[aria-current='page'] {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.accountLink {
   gap: var(--space-8);
+  border-left: var(--border-width) solid var(--color-border);
+  padding-left: var(--space-16);
 }
 
 @media (max-width: 767px) {
   .inner {
-    padding: var(--space-12) var(--grid-gutter);
+    padding: var(--space-8) var(--grid-gutter);
+    gap: var(--space-4);
   }
+
+  .navCluster {
+    width: 100%;
+    gap: var(--space-4);
+  }
+
+  .appNav {
+    width: 100%;
+    padding-left: 0;
+    border-left: 0;
+    border-top: var(--border-width) solid var(--color-border);
+    padding-top: var(--space-4);
+  }
+
+  .navLink,
+  .accountLink {
+    padding: 0 var(--space-8);
+  }
+
+  .accountLink {
+    border-left: 0;
+    padding-left: var(--space-8);
+  }
+}
+
+.copyWrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.copyError {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: var(--leading-20);
+  color: var(--color-error);
 }

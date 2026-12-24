@@ -90,10 +90,10 @@ describe('ownership isolation', () => {
     expect(rows.find((row) => row.id === 'user-1')).toMatchObject({ name: 'Satu' });
     expect(rows.find((row) => row.id === 'user-2')).toMatchObject({ name: 'Nama Dua Baru' });
 
-    const theme = await setStudioThemePreference('user-2', 'paper');
-    expect(theme).toEqual({ ok: true, data: { theme: 'paper' } });
+    const theme = await setStudioThemePreference('user-2', 'dark');
+    expect(theme).toEqual({ ok: true, data: { theme: 'dark' } });
     expect(await loadStudioThemePreference('user-1')).toBe('system');
-    expect(await loadStudioThemePreference('user-2')).toBe('paper');
+    expect(await loadStudioThemePreference('user-2')).toBe('dark');
 
     const wrongDelete = await deleteAccount('user-2', 'one@example.com');
     expect(wrongDelete.ok).toBe(false);

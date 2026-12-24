@@ -14,7 +14,8 @@ test.describe('public landing and navigation', () => {
     expect(html).toContain(copy.landing.heroPrimary);
     expect(html).toContain(copy.landing.heroSecondary);
     expect(html).toContain(copy.landing.problemTitle);
-    expect(html).toMatch(/<h1[^>]*>Aplikasi kecil\. Dikerjakan serius\.<\/h1>/);
+    const escapedHero = copy.landing.heroTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${escapedHero}</h1>`));
 
     await page.goto('/');
     const hero = page.getByRole('heading', { level: 1, name: copy.landing.heroTitle });
@@ -47,10 +48,9 @@ test.describe('public landing and navigation', () => {
     for (const slug of TEMPLATE_SLUGS) {
       await expect(page.locator(`a[href="/templates/${slug}"]`).first()).toBeVisible();
     }
-    await expect(page.getByRole('link', { name: copy.landing.templateIndexAll })).toHaveAttribute(
-      'href',
-      '/templates',
-    );
+    await expect(
+      page.getByRole('link', { name: copy.landing.templateIndexAll }).first(),
+    ).toHaveAttribute('href', '/templates');
 
     const header = page.getByRole('banner');
     await expect(header.getByRole('link', { name: 'MicroApp Studio', exact: true })).toHaveAttribute(
@@ -123,12 +123,16 @@ test.describe('public landing and navigation', () => {
 
     await tabs.nth(1).click();
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { level: 1, name: 'Permintaan Booking' })).toBeVisible();
+    await expect(
+      page.getByRole('tabpanel').getByRole('heading', { name: 'Permintaan Booking' }),
+    ).toBeVisible();
     await expect(page.getByLabel('Nama pemesan')).toBeVisible();
 
     await tabs.nth(2).click();
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { level: 1, name: 'Formulir Pesanan' })).toBeVisible();
+    await expect(
+      page.getByRole('tabpanel').getByRole('heading', { name: 'Formulir Pesanan' }),
+    ).toBeVisible();
     await expect(page.getByLabel('Nama penerima')).toBeVisible();
 
     await tabs.nth(2).focus();
@@ -159,7 +163,7 @@ test.describe('public landing and navigation', () => {
     const tablist = page.getByRole('tablist', { name: copy.landing.plateTabsLabel });
     await tablist.getByRole('tab', { name: 'Permintaan Booking' }).click();
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Permintaan Booking' }),
+      page.getByRole('tabpanel').getByRole('heading', { name: 'Permintaan Booking' }),
     ).toBeVisible();
 
     const closing = page.getByRole('link', {

@@ -154,10 +154,10 @@ describe('cross-account isolation across services and routes', () => {
       { id: 'user-2', name: 'Nama Lain', email: 'other@example.test' },
     ]);
 
-    const theme = await setStudioThemePreference('user-2', 'lacquer');
-    expect(theme).toEqual({ ok: true, data: { theme: 'lacquer' } });
+    const theme = await setStudioThemePreference('user-2', 'dark');
+    expect(theme).toEqual({ ok: true, data: { theme: 'dark' } });
     expect(await loadStudioThemePreference('user-1')).toBe('system');
-    expect(await loadStudioThemePreference('user-2')).toBe('lacquer');
+    expect(await loadStudioThemePreference('user-2')).toBe('dark');
 
     const wrongDelete = await deleteAccount('user-2', 'owner@example.test');
     expect(wrongDelete.ok).toBe(false);

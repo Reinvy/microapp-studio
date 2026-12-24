@@ -5,7 +5,13 @@ import { copy } from '@/lib/copy';
 import { getEnv } from '@/lib/env';
 import { getLogger } from '@/lib/logger';
 import { auth } from '@/modules/accounts/auth';
+import { GET as authRouteGet, POST as authRoutePost } from '@/app/api/auth/[...all]/route';
 import { requestMagicLink } from '@/modules/accounts/server/login';
+import {
+  signInWithPassword,
+  signUpWithPassword,
+  updateAccountPassword,
+} from '@/modules/accounts/server/password';
 import { resetDatabase } from '../helpers/reset-db';
 
 const APP_URL = getEnv().APP_URL;
@@ -141,7 +147,7 @@ describe('magic link auth', () => {
     expect(users).toHaveLength(1);
     expect(users[0]?.name).toBe('');
     expect(users[0]?.email_verified).toBe(true);
-    expect(users[0]?.studio_theme).toBe('system');
+    expect(users[0]?.studio_theme).toBe('light');
     const userId = users[0]?.id ?? '';
     expect(userId).not.toBe('');
 
@@ -257,7 +263,7 @@ describe('magic link auth', () => {
     const { cookie } = sessionCookiePair(loginResponse);
     expect(cookie).not.toBe('');
 
-    const signOutResponse = await auth.handler(
+    const signOutResponse = await authRoutePost(
       new Request(`${APP_URL}/api/auth/sign-out`, {
         method: 'POST',
         headers: new Headers({
@@ -268,6 +274,7 @@ describe('magic link auth', () => {
         body: '{}',
       }),
     );
+    expect(signOutResponse.headers.get('cache-control')).toBe('no-store');
     const cleared = setCookies(signOutResponse).filter((item) => item.includes('session_token='));
     expect(cleared.length).toBeGreaterThan(0);
     for (const item of cleared) {
@@ -313,5 +320,342 @@ describe('magic link auth', () => {
     expect(logged).not.toContain(email);
     expect(logged).not.toContain('secret-token-value');
     expect(logged).toContain('[redacted-email]');
+  });
+});
+
+describe('Better Auth HTTP route allowlist', () => {
+  it('rejects POST magic-link and profile mutation endpoints without sending email or mutating users', async () => {
+    const writes: string[] = [];
+    const stdoutSpy = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(((chunk: string | Uint8Array) => {
+        writes.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+        return true;
+      }) as typeof process.stdout.write);
+
+    const blockedPaths = [
+      '/api/auth/sign-in/magic-link',
+      '/api/auth/update-user',
+      '/api/auth/delete-user',
+      '/api/auth/change-email',
+      '/api/auth/change-password',
+      '/api/auth/update-password',
+      '/api/auth/ok',
+    ];
+    for (const path of blockedPaths) {
+      const response = await authRoutePost(
+        new Request(`${APP_URL}${path}`, {
+          method: 'POST',
+          headers: new Headers({
+            origin: APP_URL,
+            'content-type': 'application/json',
+          }),
+          body: JSON.stringify({ email: 'attacker@example.com', name: 'Attacker' }),
+        }),
+      );
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+
+    for (const path of [
+      '/api/auth/sign-in/magic-link',
+      '/api/auth/update-user',
+      '/api/auth/ok',
+    ]) {
+      const response = await authRouteGet(
+        new Request(`${APP_URL}${path}`, { method: 'GET' }),
+      );
+      expect(response.status, path).toBe(404);
+    }
+
+    stdoutSpy.mockRestore();
+    expect(writes.join('')).not.toContain('/api/auth/magic-link/verify');
+    const verificationCount = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM verification`;
+    expect(verificationCount[0]?.count).toBe(0);
+    const userCount = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM "user"`;
+    expect(userCount[0]?.count).toBe(0);
+  });
+
+  it('allows GET magic-link verify and get-session and POST sign-out through the handler with no-store', async () => {
+    const sessionResponse = await authRouteGet(
+      new Request(`${APP_URL}/api/auth/get-session`, { method: 'GET' }),
+    );
+    expect(sessionResponse.status).toBe(200);
+    expect(sessionResponse.headers.get('cache-control')).toBe('no-store');
+    expect(await sessionResponse.json()).toBeNull();
+
+    const invalidVerify = await authRouteGet(
+      new Request(`${APP_URL}/api/auth/magic-link/verify?token=does-not-exist`, { method: 'GET' }),
+    );
+    expect([302, 303, 307]).toContain(invalidVerify.status);
+    expect(invalidVerify.headers.get('cache-control')).toBe('no-store');
+
+    const captured = await captureRequest('route-allowlist@example.com');
+    const verified = await verifyLink(captured.url ?? '');
+    const { cookie } = sessionCookiePair(verified);
+
+    const signedOut = await authRoutePost(
+      new Request(`${APP_URL}/api/auth/sign-out`, {
+        method: 'POST',
+        headers: new Headers({
+          cookie,
+          origin: APP_URL,
+          'content-type': 'application/json',
+        }),
+        body: '{}',
+      }),
+    );
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.headers.get('cache-control')).toBe('no-store');
+    const rows = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM "session"`;
+    expect(rows[0]?.count).toBe(0);
+  });
+});
+
+describe('email + password auth', () => {
+  it('signs up with a hashed password, normalizes email, and signs in with password', async () => {
+    const next = '/studio/new?template=intake-klien';
+    const signUp = await signUpWithPassword({
+      name: 'Sari',
+      email: '  Password.User@Example.com ',
+      password: 'RahasiaSekali123',
+      next,
+      headers: baseHeaders('203.0.113.40'),
+    });
+    expect(signUp).toEqual({ ok: true, data: { next } });
+
+    const users = await sql<
+      { id: string; email: string; name: string; studio_theme: string }[]
+    >`SELECT id, email, name, studio_theme FROM "user" WHERE email = 'password.user@example.com'`;
+    expect(users).toHaveLength(1);
+    expect(users[0]?.name).toBe('Sari');
+    expect(users[0]?.studio_theme).toBe('light');
+    const userId = users[0]?.id ?? '';
+
+    const accounts = await sql<
+      { provider_id: string; account_id: string; password: string | null }[]
+    >`SELECT provider_id, account_id, password FROM account WHERE user_id = ${userId}`;
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.provider_id).toBe('credential');
+    expect(accounts[0]?.password).toBeTruthy();
+    expect(accounts[0]?.password).not.toContain('RahasiaSekali123');
+
+    const sessionsAfterSignUp = await sql<
+      { ip_address: string | null; user_agent: string | null }[]
+    >`SELECT ip_address, user_agent FROM "session" WHERE user_id = ${userId}`;
+    expect(sessionsAfterSignUp).toHaveLength(1);
+    expect(sessionsAfterSignUp[0]?.ip_address).toBeNull();
+    expect(sessionsAfterSignUp[0]?.user_agent).toBeNull();
+
+    const signIn = await signInWithPassword({
+      email: 'PASSWORD.USER@example.com',
+      password: 'RahasiaSekali123',
+      next: '//evil.example/phish',
+      headers: baseHeaders('203.0.113.41'),
+    });
+    expect(signIn).toEqual({ ok: true, data: { next: '/studio' } });
+    const sessionsAfterSignIn = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM "session" WHERE user_id = ${userId}
+    `;
+    expect(sessionsAfterSignIn[0]?.count).toBe(2);
+  });
+
+  it('uses a uniform invalid-credentials error and validates sign-up input', async () => {
+    const created = await signUpWithPassword({
+      name: '',
+      email: 'user@example.com',
+      password: 'RahasiaSekali123',
+      next: null,
+      headers: baseHeaders('203.0.113.50'),
+    });
+    expect(created).toEqual({ ok: true, data: { next: '/studio' } });
+    const users = await sql<{ name: string }[]>`SELECT name FROM "user" WHERE email = 'user@example.com'`;
+    expect(users[0]?.name).toBe('user');
+
+    const wrongPassword = await signInWithPassword({
+      email: 'user@example.com',
+      password: 'salah-sekali',
+      next: null,
+      headers: baseHeaders('203.0.113.51'),
+    });
+    expect(wrongPassword).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { form: copy.passwordAuth.invalidCredentials },
+    });
+    const unknownEmail = await signInWithPassword({
+      email: 'missing@example.com',
+      password: 'RahasiaSekali123',
+      next: null,
+      headers: baseHeaders('203.0.113.52'),
+    });
+    expect(unknownEmail).toEqual(wrongPassword);
+
+    const duplicate = await signUpWithPassword({
+      name: 'Lain',
+      email: 'user@example.com',
+      password: 'RahasiaLain123',
+      next: null,
+      headers: baseHeaders('203.0.113.53'),
+    });
+    expect(duplicate).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { email: copy.passwordAuth.emailTaken },
+    });
+
+    const shortPassword = await signUpWithPassword({
+      name: '',
+      email: 'short@example.com',
+      password: 'pendek',
+      next: null,
+      headers: baseHeaders('203.0.113.54'),
+    });
+    expect(shortPassword).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { password: copy.passwordAuth.passwordTooShort },
+    });
+
+    const invalidEmail = await signInWithPassword({
+      email: 'bukan-email',
+      password: 'apapun123',
+      next: null,
+      headers: baseHeaders('203.0.113.55'),
+    });
+    expect(invalidEmail).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { email: copy.validation.field.invalidEmail },
+    });
+
+    const emptyPassword = await signInWithPassword({
+      email: 'user@example.com',
+      password: '',
+      next: null,
+      headers: baseHeaders('203.0.113.56'),
+    });
+    expect(emptyPassword).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { password: copy.passwordAuth.passwordRequired },
+    });
+  });
+
+  it('rate limits repeated password sign-in attempts per email', async () => {
+    await signUpWithPassword({
+      name: 'Rate',
+      email: 'rate@example.com',
+      password: 'RahasiaSekali123',
+      next: null,
+      headers: baseHeaders('203.0.113.60'),
+    });
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const result = await signInWithPassword({
+        email: 'rate@example.com',
+        password: 'salah-terus',
+        next: null,
+        headers: baseHeaders(`203.0.113.${61 + attempt}`),
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe('VALIDATION');
+    }
+    const limited = await signInWithPassword({
+      email: 'rate@example.com',
+      password: 'RahasiaSekali123',
+      next: null,
+      headers: baseHeaders('203.0.113.90'),
+    });
+    expect(limited).toEqual({ ok: false, code: 'RATE_LIMITED' });
+    const rows = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM rate_limits WHERE scope = 'password-signin-email'
+    `;
+    expect(rows[0]?.count).toBe(1);
+  });
+
+  it('keeps password HTTP endpoints blocked by the auth route allowlist', async () => {
+    for (const path of ['/api/auth/sign-in/email', '/api/auth/sign-up/email']) {
+      const response = await authRoutePost(
+        new Request(`${APP_URL}${path}`, {
+          method: 'POST',
+          headers: new Headers({ origin: APP_URL, 'content-type': 'application/json' }),
+          body: JSON.stringify({
+            email: 'attacker@example.com',
+            password: 'RahasiaSekali123',
+            name: 'Attacker',
+          }),
+        }),
+      );
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    const userCount = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM "user"`;
+    expect(userCount[0]?.count).toBe(0);
+    const sessionCount = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM "session"`;
+    expect(sessionCount[0]?.count).toBe(0);
+  });
+
+  it('sets a first password for a magic-link account and changes it with the current password', async () => {
+    const captured = await captureRequest('set-password@example.com');
+    const verified = await verifyLink(captured.url ?? '');
+    const { cookie } = sessionCookiePair(verified);
+    const users = await sql<{ id: string }[]>`
+      SELECT id FROM "user" WHERE email = 'set-password@example.com'
+    `;
+    const userId = users[0]?.id ?? '';
+    const authHeaders = new Headers({
+      cookie,
+      'x-forwarded-for': '203.0.113.100',
+    });
+
+    const setResult = await updateAccountPassword(userId, {
+      newPassword: 'SandiPertama123',
+      email: 'set-password@example.com',
+      headers: authHeaders,
+    });
+    expect(setResult).toEqual({ ok: true, data: { hasPassword: true } });
+
+    const signIn = await signInWithPassword({
+      email: 'set-password@example.com',
+      password: 'SandiPertama123',
+      next: null,
+      headers: baseHeaders('203.0.113.101'),
+    });
+    expect(signIn).toEqual({ ok: true, data: { next: '/studio' } });
+
+    const wrongCurrent = await updateAccountPassword(userId, {
+      currentPassword: 'bukan-sandi-ini',
+      newPassword: 'SandiKedua456',
+      email: 'set-password@example.com',
+      headers: authHeaders,
+    });
+    expect(wrongCurrent).toEqual({
+      ok: false,
+      code: 'VALIDATION',
+      fieldErrors: { currentPassword: copy.settings.wrongCurrentPassword },
+    });
+
+    const changed = await updateAccountPassword(userId, {
+      currentPassword: 'SandiPertama123',
+      newPassword: 'SandiKedua456',
+      email: 'set-password@example.com',
+      headers: authHeaders,
+    });
+    expect(changed).toEqual({ ok: true, data: { hasPassword: true } });
+
+    const oldPassword = await signInWithPassword({
+      email: 'set-password@example.com',
+      password: 'SandiPertama123',
+      next: null,
+      headers: baseHeaders('203.0.113.102'),
+    });
+    expect(oldPassword.ok).toBe(false);
+    const newPassword = await signInWithPassword({
+      email: 'set-password@example.com',
+      password: 'SandiKedua456',
+      next: null,
+      headers: baseHeaders('203.0.113.103'),
+    });
+    expect(newPassword).toEqual({ ok: true, data: { next: '/studio' } });
   });
 });

@@ -13,18 +13,25 @@ export interface RestoreVersionButtonProps {
   appId: string;
   versionId: string;
   versionNumber: number;
+  headingId?: string;
 }
 
 export function RestoreVersionButton({
   appId,
   versionId,
   versionNumber,
+  headingId,
 }: RestoreVersionButtonProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const redirectToLogin = () => {
+    const next = `${window.location.pathname}${window.location.search}`;
+    router.replace(`/login?next=${encodeURIComponent(next)}`);
+  };
 
   const handleConfirm = async () => {
     setPending(true);
@@ -38,6 +45,8 @@ export function RestoreVersionButton({
         setOpen(false);
         setFeedback(copy.versions.restored);
         router.refresh();
+      } else if (result.code === 'UNAUTHENTICATED') {
+        redirectToLogin();
       } else {
         setError(actionErrorMessage(result.code));
       }
@@ -52,6 +61,7 @@ export function RestoreVersionButton({
     <div className={styles.actionGroup}>
       <Button
         variant="secondary"
+        aria-describedby={headingId}
         onClick={() => {
           setError(null);
           setFeedback(null);
@@ -67,17 +77,23 @@ export function RestoreVersionButton({
       ) : null}
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (!pending) setOpen(false);
+        }}
         title={interpolate(copy.versions.restoreDialogTitle, {
           version: versionNumber,
         })}
         description={copy.versions.restoreDialogBody}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
               {copy.versions.cancel}
             </Button>
-            <Button loading={pending} onClick={() => void handleConfirm()}>
+            <Button loading={pending} disabled={pending} onClick={() => void handleConfirm()}>
               {copy.versions.restoreConfirm}
             </Button>
           </>
@@ -105,6 +121,11 @@ export function UnpublishControl({ appId, published }: UnpublishControlProps) {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const redirectToLogin = () => {
+    const next = `${window.location.pathname}${window.location.search}`;
+    router.replace(`/login?next=${encodeURIComponent(next)}`);
+  };
+
   const handleConfirm = async () => {
     setPending(true);
     setError(null);
@@ -116,6 +137,8 @@ export function UnpublishControl({ appId, published }: UnpublishControlProps) {
         setOpen(false);
         setFeedback(copy.versions.unpublished);
         router.refresh();
+      } else if (result.code === 'UNAUTHENTICATED') {
+        redirectToLogin();
       } else {
         setError(actionErrorMessage(result.code));
       }
@@ -152,17 +175,24 @@ export function UnpublishControl({ appId, published }: UnpublishControlProps) {
       ) : null}
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (!pending) setOpen(false);
+        }}
         title={copy.versions.unpublishDialogTitle}
         description={copy.versions.unpublishDialogBody}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
               {copy.versions.cancel}
             </Button>
             <Button
               variant="destructive"
               loading={pending}
+              disabled={pending}
               onClick={() => void handleConfirm()}
             >
               {copy.versions.unpublishConfirm}

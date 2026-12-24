@@ -61,6 +61,42 @@ describe('PostgreSQL schema and migrations', () => {
     expect(byName.get('slug')?.is_nullable).toBe('YES');
     expect(byName.get('published_version_id')?.is_nullable).toBe('YES');
 
+    const recordVersionColumn = await sql<{ is_nullable: string }[]>`
+      SELECT is_nullable FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'app_records' AND column_name = 'version_id'
+    `;
+    expect(recordVersionColumn[0]?.is_nullable).toBe('YES');
+
+    const themeDefault = await sql<{ column_default: string | null }[]>`
+      SELECT column_default FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'user' AND column_name = 'studio_theme'
+    `;
+    expect(themeDefault[0]?.column_default).toBe("'light'::text");
+
+    await sql`
+      INSERT INTO "user" (id, name, email, email_verified)
+      VALUES ('default-theme-user', 'Default', 'default-theme@example.test', true)
+    `;
+    const insertedTheme = await sql<{ studio_theme: string }[]>`
+      SELECT studio_theme FROM "user" WHERE id = 'default-theme-user'
+    `;
+    expect(insertedTheme[0]?.studio_theme).toBe('light');
+
+    const userConstraints = await sql<{ conname: string; definition: string }[]>`
+      SELECT con.conname, pg_get_constraintdef(con.oid) AS definition
+      FROM pg_constraint con
+      JOIN pg_class cls ON cls.oid = con.conrelid
+      JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+      WHERE ns.nspname = 'public' AND cls.relname = 'user' AND con.contype = 'c'
+    `;
+    expect(userConstraints.some((row) => row.conname === 'user_studio_theme_check')).toBe(true);
+    await expect(
+      sql`UPDATE "user" SET studio_theme = 'paper' WHERE id = 'default-theme-user'`,
+    ).rejects.toThrow();
+    await expect(
+      sql`UPDATE "user" SET studio_theme = 'lacquer' WHERE id = 'default-theme-user'`,
+    ).rejects.toThrow();
+
     const constraints = await sql<{ type: string; definition: string }[]>`
       SELECT con.contype AS type, pg_get_constraintdef(con.oid) AS definition
       FROM pg_constraint con
@@ -182,6 +218,13 @@ describe('PostgreSQL schema and migrations', () => {
       SELECT count(*)::int AS count FROM app_records WHERE app_id = ${appId}
     `;
     expect(recordsAfterVersionDelete[0]?.count).toBe(0);
+
+    const draftRecord = await sql<{ id: string; version_id: string | null }[]>`
+      INSERT INTO app_records (id, app_id, version_id, collection_key, data)
+      VALUES (gen_random_uuid(), ${appId}, NULL, 'intake_klien', '{"draft":true}'::jsonb)
+      RETURNING id, version_id
+    `;
+    expect(draftRecord[0]?.version_id).toBeNull();
 
     await sql`DELETE FROM "user" WHERE id = 'schema-user'`;
     const appsAfterUserDelete = await sql<{ count: number }[]>`

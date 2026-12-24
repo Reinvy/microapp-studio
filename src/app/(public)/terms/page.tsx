@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LegalText } from '@/components/legal/LegalText';
+import { Link } from '@/components/ui/Link';
 import { copy } from '@/lib/copy';
 import { getEnv } from '@/lib/env';
 import { publicPageMetadata } from '@/lib/seo';
@@ -41,7 +42,17 @@ export default function TermsPage() {
         ))}
       </div>
 
-      <p className={styles.disclaimer}>{content.disclaimer}</p>
+      <div className={styles.footerBlock}>
+        <p className={styles.disclaimer}>{content.disclaimer}</p>
+        <div className={styles.footerLinks}>
+          <a className={styles.contactLink} href={`mailto:${supportEmail}`}>
+            {content.contactLabel}
+          </a>
+          <Link href="/" variant="subtle">
+            {copy.common.home}
+          </Link>
+        </div>
+      </div>
     </article>
   );
 }

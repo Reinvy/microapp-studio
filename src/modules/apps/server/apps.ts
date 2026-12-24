@@ -1,15 +1,15 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { appRecords, apps, user } from '@/db/schema';
-import { actionFail, actionOk, type ActionResult } from '@/lib/errors';
+import { actionFail, actionOk, type ActionIssueItem, type ActionResult } from '@/lib/errors';
 import { copy } from '@/lib/copy';
 import { isUuid, newUuidV7 } from '@/lib/ids';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
-import { parseAppTheme, type AppTheme } from '@/modules/accounts/theme';
+import { DEFAULT_APP_THEME, parseAppTheme, type AppTheme } from '@/modules/accounts/theme';
 import { getTemplate, isTemplateSlug } from '@/modules/templates/catalog';
 import { validateDocument } from '../document';
-import type { AppDocumentV1 } from '../document';
+import type { AppDocumentV2 } from '../document';
 import { DEFAULT_APP_NAME, createEmptyDocument } from '../factories';
 
 export const MAX_APPS_PER_ACCOUNT = 50;
@@ -21,6 +21,8 @@ export interface AppListItem {
   status: 'draft' | 'published';
   theme: AppTheme;
   recordCount: number;
+  pageCount: number;
+  componentCount: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,7 +32,7 @@ export interface DraftData {
   name: string;
   slug: string | null;
   status: 'draft' | 'published';
-  document: AppDocumentV1;
+  document: AppDocumentV2;
   draftRevision: number;
   publishedVersionId: string | null;
   updatedAt: Date;
@@ -42,6 +44,7 @@ export interface AppSettingsData {
   slug: string | null;
   status: 'draft' | 'published';
   theme: AppTheme;
+  document: AppDocumentV2;
   draftRevision: number;
   publishedVersionId: string | null;
 }
@@ -58,6 +61,56 @@ function validAppId(appId: string): boolean {
   return typeof appId === 'string' && isUuid(appId);
 }
 
+function countTreeItems(value: unknown): number {
+  if (!Array.isArray(value)) return 0;
+  let total = 0;
+  for (const item of value) {
+    total += 1;
+    if (typeof item === 'object' && item !== null && 'children' in item) {
+      total += countTreeItems((item as { children?: unknown }).children);
+    }
+  }
+  return total;
+}
+
+function summarizeDraftDocument(raw: unknown): {
+  theme: AppTheme;
+  pageCount: number;
+  componentCount: number;
+} {
+  const parsed = validateDocument(raw);
+  if (parsed.ok) {
+    return {
+      theme: parseAppTheme(parsed.document.theme) ?? DEFAULT_APP_THEME,
+      pageCount: parsed.document.pages.length,
+      componentCount: parsed.document.pages.reduce(
+        (sum, page) => sum + countTreeItems(page.nodes),
+        0,
+      ),
+    };
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const record = raw as { theme?: unknown; pages?: unknown };
+    const pages = Array.isArray(record.pages) ? record.pages : [];
+    const rawTheme = typeof record.theme === 'string' ? record.theme : null;
+    const componentCount = pages.reduce<number>((sum, page) => {
+      if (typeof page !== 'object' || page === null) return sum;
+      const candidate = page as { nodes?: unknown; blocks?: unknown };
+      return sum + Math.max(countTreeItems(candidate.nodes), countTreeItems(candidate.blocks));
+    }, 0);
+    return {
+      theme: parseAppTheme(rawTheme) ?? DEFAULT_APP_THEME,
+      pageCount: pages.length,
+      componentCount,
+    };
+  }
+  return { theme: DEFAULT_APP_THEME, pageCount: 0, componentCount: 0 };
+}
+
+function toDocumentIssues(issues: readonly ActionIssueItem[], max: number): ActionIssueItem[] {
+  return issues.slice(0, max).map((issue) => ({ ...issue }));
+}
+
 export async function listApps(ownerId: string): Promise<ActionResult<AppListItem[]>> {
   try {
     const rows = await db
@@ -66,7 +119,7 @@ export async function listApps(ownerId: string): Promise<ActionResult<AppListIte
         name: apps.name,
         slug: apps.slug,
         status: apps.status,
-        theme: sql<string>`${apps.draftDocument} ->> 'theme'`,
+        draftDocument: apps.draftDocument,
         recordCount: sql<number>`count(${appRecords.id})::int`,
         createdAt: apps.createdAt,
         updatedAt: apps.updatedAt,
@@ -79,16 +132,21 @@ export async function listApps(ownerId: string): Promise<ActionResult<AppListIte
       .limit(MAX_APPS_PER_ACCOUNT + 1);
 
     return actionOk(
-      rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        slug: row.slug,
-        status: normalizeStatus(row.status),
-        theme: parseAppTheme(row.theme) ?? 'lacquer',
-        recordCount: Number(row.recordCount ?? 0),
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      })),
+      rows.map((row) => {
+        const summary = summarizeDraftDocument(row.draftDocument);
+        return {
+          id: row.id,
+          name: row.name,
+          slug: row.slug,
+          status: normalizeStatus(row.status),
+          theme: summary.theme,
+          recordCount: Number(row.recordCount ?? 0),
+          pageCount: summary.pageCount,
+          componentCount: summary.componentCount,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        };
+      }),
     );
   } catch (error) {
     logUnexpected('list-apps', error);
@@ -101,15 +159,15 @@ export async function createApp(
   templateSlug: string | null,
 ): Promise<ActionResult<{ id: string }>> {
   let name = DEFAULT_APP_NAME;
-  let document: AppDocumentV1;
+  let document: AppDocumentV2;
 
   if (templateSlug !== null) {
     if (!isTemplateSlug(templateSlug)) {
-      return actionFail('VALIDATION', { template: copy.templates.metaDescription });
+      return actionFail('VALIDATION', { template: copy.validation.document.invalidValue });
     }
     const template = getTemplate(templateSlug);
     if (!template) {
-      return actionFail('VALIDATION', { template: copy.templates.metaDescription });
+      return actionFail('VALIDATION', { template: copy.validation.document.invalidValue });
     }
     const cloned = structuredClone(template.document);
     const parsed = validateDocument(cloned);
@@ -232,7 +290,8 @@ export async function getAppSettings(
       name: row.name,
       slug: row.slug,
       status: normalizeStatus(row.status),
-      theme: parseAppTheme(parsed.document.theme) ?? 'lacquer',
+      theme: parseAppTheme(parsed.document.theme) ?? DEFAULT_APP_THEME,
+      document: parsed.document,
       draftRevision: row.draftRevision,
       publishedVersionId: row.publishedVersionId,
     });
@@ -278,11 +337,20 @@ export async function setAppTheme(
   ownerId: string,
   appId: string,
   rawTheme: string,
-): Promise<ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV1 }>> {
+  expectedRevision?: number,
+): Promise<ActionResult<{ theme: AppTheme; draftRevision: number; document: AppDocumentV2 }>> {
   if (!validAppId(appId)) return actionFail('NOT_FOUND');
   const theme = parseAppTheme(rawTheme);
   if (!theme) {
     return actionFail('VALIDATION', { theme: copy.validation.document.invalidValue });
+  }
+  if (
+    expectedRevision !== undefined &&
+    (!Number.isInteger(expectedRevision) || expectedRevision < 1)
+  ) {
+    return actionFail('VALIDATION', {
+      expectedRevision: copy.validation.document.invalidValue,
+    });
   }
   try {
     const result = await db.transaction(async (tx) => {
@@ -297,10 +365,13 @@ export async function setAppTheme(
         .for('update');
       const row = rows[0];
       if (!row) return actionFail('NOT_FOUND');
+      if (expectedRevision !== undefined && row.draftRevision !== expectedRevision) {
+        return actionFail('CONFLICT');
+      }
 
       const parsed = validateDocument(row.draftDocument);
       if (!parsed.ok) return actionFail('INTERNAL');
-      const updatedDocument: AppDocumentV1 = { ...parsed.document, theme };
+      const updatedDocument: AppDocumentV2 = { ...parsed.document, theme };
       const nextRevision = row.draftRevision + 1;
       await tx
         .update(apps)
@@ -322,19 +393,31 @@ export async function setAppTheme(
 export async function saveDraft(
   ownerId: string,
   appId: string,
-  input: { document: unknown; expectedRevision: number },
-): Promise<ActionResult<{ document: AppDocumentV1; draftRevision: number }>> {
+  input: { document: unknown; expectedRevision: number; name?: string },
+): Promise<ActionResult<{ document: AppDocumentV2; draftRevision: number }>> {
   if (!validAppId(appId)) return actionFail('NOT_FOUND');
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
     return actionFail('VALIDATION', {
       expectedRevision: copy.validation.document.invalidValue,
     });
   }
+  let trimmedName: string | undefined;
+  if (input.name !== undefined) {
+    trimmedName = typeof input.name === 'string' ? input.name.trim() : '';
+    if (trimmedName.length === 0 || trimmedName.length > 80) {
+      return actionFail('VALIDATION', { name: copy.appSettings.nameInvalid });
+    }
+  }
+
   const parsed = validateDocument(input.document);
   if (!parsed.ok) {
-    return actionFail('VALIDATION', {
-      document: parsed.issues[0]?.message ?? copy.validation.document.invalid,
-    });
+    return actionFail(
+      'VALIDATION',
+      {
+        document: parsed.issues[0]?.message ?? copy.validation.document.invalid,
+      },
+      toDocumentIssues(parsed.issues, 50),
+    );
   }
 
   try {
@@ -357,6 +440,7 @@ export async function saveDraft(
         .set({
           draftDocument: parsed.document,
           draftRevision: nextRevision,
+          ...(trimmedName !== undefined ? { name: trimmedName } : {}),
           updatedAt: new Date(),
         })
         .where(and(eq(apps.id, appId), eq(apps.ownerId, ownerId)));

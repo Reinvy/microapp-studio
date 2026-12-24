@@ -153,11 +153,100 @@ export async function loginWithMagicLink(
   await clearRateLimits();
   const loginPath = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
   await page.goto(loginPath);
-  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: 'Masuk dengan tautan email' }).click();
+  await page.locator('#login-email').fill(email);
   await page.getByRole('button', { name: 'Kirim tautan masuk' }).click();
   await expect(page.getByText('Periksa email Anda')).toBeVisible();
   const message = await waitForOutboxEmail(email);
   await page.goto(message.url);
   await page.waitForLoadState('load');
   return message;
+}
+
+export interface PasswordAccount {
+  email: string;
+  password: string;
+  name: string;
+}
+
+export function uniquePasswordAccount(prefix = 'e2e'): PasswordAccount {
+  return {
+    email: uniqueEmail(prefix),
+    password: 'RahasiaSekali123',
+    name: 'Pengguna E2E',
+  };
+}
+
+export async function signUpWithPassword(page: Page, account: PasswordAccount): Promise<void> {
+  await clearRateLimits();
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Daftar', exact: true }).click();
+  await page.locator('#signup-name').fill(account.name);
+  await page.locator('#signup-email').fill(account.email);
+  await page.locator('#signup-password').fill(account.password);
+  await page.getByRole('button', { name: 'Buat akun', exact: true }).click();
+  await page.waitForURL(/\/studio$/, { timeout: 15_000 });
+}
+
+export async function loginWithPassword(
+  page: Page,
+  account: PasswordAccount,
+  nextPath?: string,
+): Promise<void> {
+  await clearRateLimits();
+  const loginPath = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
+  await page.goto(loginPath);
+  await page.locator('#signin-email').fill(account.email);
+  await page.locator('#signin-password').fill(account.password);
+  await page
+    .locator('form')
+    .filter({ has: page.locator('#signin-password') })
+    .getByRole('button', { name: 'Masuk', exact: true })
+    .click();
+  const expected = nextPath ?? '/studio';
+  await page.waitForURL((url) => url.pathname === expected.split('?')[0], { timeout: 15_000 });
+}
+
+/** Creates a blank V2 app from /studio/new and returns its app id. */
+export async function createBlankApp(page: Page): Promise<string> {
+  await page.goto('/studio/new');
+  await page.getByRole('button', { name: 'Mulai dengan kanvas kosong' }).first().click();
+  await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+  return page.url().split('/').pop() ?? '';
+}
+
+/** Creates an app from a template slug on /studio/new and returns its app id. */
+export async function createAppFromTemplate(page: Page, slug: string): Promise<string> {
+  const response = await page.goto(`/studio/new?template=${encodeURIComponent(slug)}`);
+  expect(response?.status(), `template ${slug}`).toBe(200);
+  await page.getByRole('button', { name: 'Buat dari template' }).click();
+  await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+  return page.url().split('/').pop() ?? '';
+}
+
+/** Publishes the currently open editor app through the V5 review sheet. */
+export async function publishEditorApp(page: Page, slug: string): Promise<void> {
+  await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Tinjau & terbitkan' });
+  await expect(review).toBeVisible();
+  const slugInput = review.locator('#publish-slug-input');
+  if (await slugInput.isEditable().catch(() => false)) {
+    await slugInput.fill(slug);
+  }
+  await review.getByRole('button', { name: 'Terbitkan versi baru', exact: true }).click();
+  await expect(review.getByText('Aplikasi berhasil diterbitkan')).toBeVisible({
+    timeout: 10_000,
+  });
+}
+
+/** Closes the publish review sheet. */
+export async function closePublishReview(page: Page): Promise<void> {
+  const review = page.getByRole('dialog', { name: 'Tinjau & terbitkan' });
+  const closeButton = review.getByRole('button', { name: 'Tutup', exact: true });
+  if (await closeButton.isVisible().catch(() => false)) {
+    await closeButton.click();
+  } else {
+    await review.getByRole('button', { name: 'Tutup panel' }).click();
+  }
+  await expect(review).toBeHidden();
 }

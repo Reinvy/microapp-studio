@@ -1,13 +1,14 @@
 'use server';
 
 import { cookies, headers } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { actionFail, type ActionResult } from '@/lib/errors';
-import { getEnv } from '@/lib/env';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
 import { auth } from '@/modules/accounts/auth';
 import { deleteAccount, setStudioThemePreference, updateAccountProfile } from '@/modules/accounts/server/accounts';
+import { updateAccountPassword } from '@/modules/accounts/server/password';
 import { getCurrentUser } from '@/modules/accounts/server/session';
 import { STUDIO_THEME_COOKIE, type StudioTheme } from '@/modules/accounts/theme';
 
@@ -35,20 +36,34 @@ export async function setStudioThemeAction(
   if (!result.ok) return result;
 
   const cookieStore = await cookies();
-  cookieStore.set(STUDIO_THEME_COOKIE, result.data.theme, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: getEnv().NODE_ENV === 'production',
-    path: '/',
-    maxAge: 60 * 60 * 24 * 365,
-  });
+  cookieStore.delete({ name: STUDIO_THEME_COOKIE, path: '/' });
+  revalidatePath('/', 'layout');
+  revalidatePath('/settings');
   return result;
+}
+
+export async function setPasswordAction(
+  _previous: ActionResult<{ hasPassword: boolean }> | null,
+  formData: FormData,
+): Promise<ActionResult<{ hasPassword: boolean }>> {
+  const user = await getCurrentUser();
+  if (!user) return actionFail('UNAUTHENTICATED');
+  const currentPassword = formData.get('currentPassword');
+  const newPassword = formData.get('newPassword');
+  return updateAccountPassword(user.id, {
+    currentPassword: typeof currentPassword === 'string' ? currentPassword : '',
+    newPassword: typeof newPassword === 'string' ? newPassword : '',
+    email: user.email,
+    headers: await headers(),
+  });
 }
 
 export async function signOutAction(): Promise<void> {
   await getCurrentUser();
   const requestHeaders = await headers();
   await auth.api.signOut({ headers: requestHeaders });
+  const cookieStore = await cookies();
+  cookieStore.delete({ name: STUDIO_THEME_COOKIE, path: '/' });
   redirect('/login');
 }
 
@@ -70,5 +85,7 @@ export async function deleteAccountAction(
       'sign out after account deletion failed',
     );
   }
+  const cookieStore = await cookies();
+  cookieStore.delete({ name: STUDIO_THEME_COOKIE, path: '/' });
   redirect('/');
 }

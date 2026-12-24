@@ -8,13 +8,14 @@ import {
   setStudioThemePreference,
   updateAccountProfile,
 } from '@/modules/accounts/server/accounts';
+import { parseStudioTheme } from '@/modules/accounts/theme';
 import { createApp } from '@/modules/apps/server/apps';
 import { insertTestUser, resetDatabase } from '../helpers/reset-db';
 
 beforeEach(async () => {
   await resetDatabase();
-  await insertTestUser('user-1', 'one@example.com', 'Satu');
-  await insertTestUser('user-2', 'two@example.com', 'Dua');
+  await insertTestUser('user-1', 'one@example.com', 'Satu', 'light');
+  await insertTestUser('user-2', 'two@example.com', 'Dua', 'light');
 });
 
 describe('account profile, theme, and deletion', () => {
@@ -38,31 +39,49 @@ describe('account profile, theme, and deletion', () => {
     expect(missing).toEqual({ ok: false, code: 'NOT_FOUND' });
   });
 
-  it('persists and validates the Studio theme preference', async () => {
-    expect(await loadStudioThemePreference('user-1')).toBe('system');
-    expect(await setStudioThemePreference('user-1', 'paper')).toEqual({
+  it('persists light/dark/system Studio theme preference and defaults new users to light', async () => {
+    expect(await loadStudioThemePreference('user-1')).toBe('light');
+
+    expect(await setStudioThemePreference('user-1', 'dark')).toEqual({
       ok: true,
-      data: { theme: 'paper' },
+      data: { theme: 'dark' },
     });
-    expect(await loadStudioThemePreference('user-1')).toBe('paper');
+    expect(await loadStudioThemePreference('user-1')).toBe('dark');
     const dbRow = await sql<{ studio_theme: string }[]>`
       SELECT studio_theme FROM "user" WHERE id = 'user-1'
     `;
-    expect(dbRow[0]?.studio_theme).toBe('paper');
+    expect(dbRow[0]?.studio_theme).toBe('dark');
 
-    expect(await setStudioThemePreference('user-1', 'lacquer')).toEqual({
-      ok: true,
-      data: { theme: 'lacquer' },
-    });
     expect(await setStudioThemePreference('user-1', 'system')).toEqual({
       ok: true,
       data: { theme: 'system' },
     });
-    const invalid = await setStudioThemePreference('user-1', 'moss');
-    expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
-    const missing = await setStudioThemePreference('missing-user', 'paper');
+    expect(await loadStudioThemePreference('user-1')).toBe('system');
+    expect(await setStudioThemePreference('user-1', 'light')).toEqual({
+      ok: true,
+      data: { theme: 'light' },
+    });
+
+    for (const legacyOrAppTheme of ['paper', 'lacquer', 'moss']) {
+      const invalid = await setStudioThemePreference('user-1', legacyOrAppTheme);
+      expect(invalid.ok).toBe(false);
+      if (!invalid.ok) expect(invalid.code).toBe('VALIDATION');
+    }
+    expect(await loadStudioThemePreference('user-1')).toBe('light');
+
+    const missing = await setStudioThemePreference('missing-user', 'light');
     expect(missing).toEqual({ ok: false, code: 'NOT_FOUND' });
+  });
+
+  it('maps legacy Studio theme values on read and parses theme tokens safely', () => {
+    expect(parseStudioTheme('light')).toBe('light');
+    expect(parseStudioTheme('dark')).toBe('dark');
+    expect(parseStudioTheme('system')).toBe('system');
+    expect(parseStudioTheme('paper')).toBe('light');
+    expect(parseStudioTheme('lacquer')).toBe('dark');
+    expect(parseStudioTheme('moss')).toBeNull();
+    expect(parseStudioTheme(undefined)).toBeNull();
+    expect(parseStudioTheme(null)).toBeNull();
   });
 
   it('deletes only after typed email confirmation and cascades apps versions records sessions accounts', async () => {
@@ -72,7 +91,7 @@ describe('account profile, theme, and deletion', () => {
     const recordId = newUuidV7();
     await sql`
       INSERT INTO app_versions (id, app_id, version, document)
-      VALUES (${versionId}, ${app.data.id}, 0, '{}'::jsonb)
+      VALUES (${versionId}, ${app.data.id}, 1, '{}'::jsonb)
     `;
     await sql`
       INSERT INTO app_records (id, app_id, version_id, collection_key, data)
@@ -93,7 +112,7 @@ describe('account profile, theme, and deletion', () => {
     const otherRecord = newUuidV7();
     await sql`
       INSERT INTO app_versions (id, app_id, version, document)
-      VALUES (${otherVersion}, ${otherApp.data.id}, 0, '{}'::jsonb)
+      VALUES (${otherVersion}, ${otherApp.data.id}, 1, '{}'::jsonb)
     `;
     await sql`
       INSERT INTO app_records (id, app_id, version_id, collection_key, data)

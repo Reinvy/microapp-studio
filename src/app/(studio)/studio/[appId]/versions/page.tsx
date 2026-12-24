@@ -33,13 +33,22 @@ export default async function VersionsPage({ params }: VersionsPageProps) {
     if (result.code === 'NOT_FOUND') notFound();
     return (
       <div className={styles.page}>
-        <ErrorState title={actionErrorMessage(result.code)} />
+        <ErrorState
+          title={copy.versions.title}
+          description={actionErrorMessage(result.code)}
+          action={
+            <Link href={`/studio/${appId}/versions`} variant="ctaSecondary">
+              {copy.common.retry}
+            </Link>
+          }
+        />
       </div>
     );
   }
 
   const data = result.data;
-  const published = data.status === 'published' && data.slug !== null;
+  const published =
+    data.status === 'published' && data.slug !== null && data.publishedVersionId !== null;
   const publicPath = published && data.slug ? `/a/${data.slug}` : null;
 
   return (
@@ -63,6 +72,9 @@ export default async function VersionsPage({ params }: VersionsPageProps) {
         <h2 id="versions-status-heading" className={styles.sectionTitle}>
           {copy.versions.unpublishHeading}
         </h2>
+        <p className={styles.intro}>
+          {published ? copy.versions.publishedStatus : copy.versions.draftStatus}
+        </p>
         <div className={styles.statusActions}>
           <UnpublishControl appId={data.appId} published={published} />
           {publicPath ? (
@@ -74,7 +86,11 @@ export default async function VersionsPage({ params }: VersionsPageProps) {
             >
               {copy.versions.openApp}
             </Link>
-          ) : null}
+          ) : (
+            <Link href={`/studio/${data.appId}`} variant="ctaSecondary">
+              {copy.editor.publish}
+            </Link>
+          )}
         </div>
       </section>
 
@@ -87,41 +103,55 @@ export default async function VersionsPage({ params }: VersionsPageProps) {
         </div>
 
         {data.versions.length === 0 ? (
-          <EmptyState title={copy.versions.emptyTitle} description={copy.versions.emptyBody} />
+          <EmptyState
+            title={copy.versions.emptyTitle}
+            description={copy.versions.emptyBody}
+            action={
+              <Link href={`/studio/${data.appId}`} variant="cta">
+                {copy.versions.backToEditor}
+              </Link>
+            }
+          />
         ) : (
           <ol className={styles.versionList}>
-            {data.versions.map((version) => (
-              <li key={version.id} className={styles.versionItem}>
-                <div className={styles.versionTop}>
-                  <h3 className={styles.versionTitle}>
-                    {interpolate(copy.versions.versionLabel, { version: version.version })}
-                  </h3>
-                  {version.isCurrent ? (
-                    <Badge tone="published">{copy.versions.currentBadge}</Badge>
-                  ) : null}
-                </div>
-                <p className={styles.versionMeta}>
-                  <span>
-                    {interpolate(copy.versions.createdLabel, {
-                      date: formatDateTime(version.createdAt),
-                    })}
-                  </span>
-                  <span>
-                    {interpolate(copy.versions.pagesLabel, { count: version.pageCount })}
-                  </span>
-                </p>
-                <div className={styles.versionActions}>
-                  <RestoreVersionButton
-                    appId={data.appId}
-                    versionId={version.id}
-                    versionNumber={version.version}
-                  />
-                </div>
-              </li>
-            ))}
+            {data.versions.map((version) => {
+              const headingId = `version-heading-${version.id}`;
+              return (
+                <li key={version.id} className={styles.versionItem}>
+                  <div className={styles.versionTop}>
+                    <h3 id={headingId} className={styles.versionTitle}>
+                      {interpolate(copy.versions.versionLabel, { version: version.version })}
+                    </h3>
+                    {version.isCurrent ? (
+                      <Badge tone="published">{copy.versions.currentBadge}</Badge>
+                    ) : null}
+                  </div>
+                  <p className={styles.versionMeta}>
+                    <span>
+                      {interpolate(copy.versions.createdLabel, {
+                        date: formatDateTime(version.createdAt),
+                      })}
+                    </span>
+                    <span>
+                      {interpolate(copy.versions.pagesLabel, { count: version.pageCount })}
+                    </span>
+                  </p>
+                  <div className={styles.versionActions}>
+                    <RestoreVersionButton
+                      appId={data.appId}
+                      versionId={version.id}
+                      versionNumber={version.version}
+                      headingId={headingId}
+                    />
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         )}
-        <p className={styles.note}>{copy.versions.noDelete}</p>
+        {data.versions.length > 0 ? (
+          <p className={styles.note}>{copy.versions.noDelete}</p>
+        ) : null}
       </section>
     </div>
   );

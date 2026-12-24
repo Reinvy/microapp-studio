@@ -1,11 +1,10 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { appRecords, appVersions, apps, user } from '@/db/schema';
 import { actionFail, actionOk, type ActionResult } from '@/lib/errors';
 import { newUuidV7 } from '@/lib/ids';
 import { getLogger } from '@/lib/logger';
 import { sanitizeError } from '@/lib/security';
-import type { RecordsByCollection } from '../types';
 
 export type { PublicRecordRow, RecordsByCollection } from '../types';
 
@@ -16,41 +15,10 @@ function logUnexpected(action: string, error: unknown): void {
   getLogger().error({ err: sanitizeError(error), action }, 'records service failed');
 }
 
-export async function loadPublicRecords(appId: string): Promise<RecordsByCollection> {
-  try {
-    const rows = await db
-      .select({
-        id: appRecords.id,
-        collectionKey: appRecords.collectionKey,
-        data: appRecords.data,
-        createdAt: appRecords.createdAt,
-      })
-      .from(appRecords)
-      .where(eq(appRecords.appId, appId))
-      .orderBy(desc(appRecords.createdAt));
-
-    const grouped: RecordsByCollection = {};
-    for (const row of rows) {
-      if (typeof row.data !== 'object' || row.data === null || Array.isArray(row.data)) continue;
-      const list = (grouped[row.collectionKey] ??= []);
-      list.push({
-        id: row.id,
-        data: row.data as Record<string, unknown>,
-        createdAt:
-          row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
-      });
-    }
-    return grouped;
-  } catch (error) {
-    logUnexpected('load-public-records', error);
-    return {};
-  }
-}
-
 export interface CreateRecordInput {
   ownerId: string;
   appId: string;
-  versionId: string;
+  versionId: string | null;
   collectionKey: string;
   data: Readonly<Record<string, unknown>>;
   now?: Date;
@@ -83,17 +51,21 @@ export async function insertRecordInTransaction(
   if (!appRow) return actionFail('NOT_FOUND');
   if (
     input.requirePublishedVersion &&
-    (appRow.status !== 'published' || appRow.publishedVersionId !== input.versionId)
+    (input.versionId === null ||
+      appRow.status !== 'published' ||
+      appRow.publishedVersionId !== input.versionId)
   ) {
     return actionFail('NOT_FOUND');
   }
 
-  const versionRows = await tx
-    .select({ id: appVersions.id })
-    .from(appVersions)
-    .where(and(eq(appVersions.id, input.versionId), eq(appVersions.appId, input.appId)))
-    .limit(1);
-  if (!versionRows[0]) return actionFail('NOT_FOUND');
+  if (input.versionId !== null) {
+    const versionRows = await tx
+      .select({ id: appVersions.id })
+      .from(appVersions)
+      .where(and(eq(appVersions.id, input.versionId), eq(appVersions.appId, input.appId)))
+      .limit(1);
+    if (!versionRows[0]) return actionFail('NOT_FOUND');
+  }
 
   const appCountRows = await tx
     .select({ value: sql<number>`count(*)::int` })

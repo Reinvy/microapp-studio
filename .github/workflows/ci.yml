@@ -3,8 +3,14 @@ name: CI
 on:
   push:
     branches:
+      - main
       - rewrite/v4
+      - 'feat/**'
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -63,20 +69,26 @@ jobs:
           RESEND_API_KEY: re_ci_build_placeholder
         run: npm run build
 
+      - name: Verify JavaScript bundle budgets
+        run: node scripts/check-budget.mjs
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end tests
         run: npm run test:e2e
 
-      - name: Load test
+      - name: Load test (test database only)
+        env:
+          LOAD_TEST_PORT: 3100
+          LOAD_TEST_DURATION: 20
         run: npm run load:test
 
-      - name: Impeccable source detection
-        if: always()
+      - name: Impeccable source detection (non-blocking advisory)
+        continue-on-error: true
         run: |
           mkdir -p ci-artifacts
-          npx impeccable@latest detect --json src/app > ci-artifacts/impeccable-source.json 2>&1 || true
+          npx --yes impeccable@latest detect --json src/app > ci-artifacts/impeccable-source.json
 
       - name: Upload Impeccable detection output
         if: always()
@@ -84,3 +96,12 @@ jobs:
         with:
           name: impeccable-detection
           path: ci-artifacts/impeccable-source.json
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build standalone production image
+        run: docker build .

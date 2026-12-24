@@ -16,7 +16,7 @@ export default function ErrorBoundary({ error, reset }: ErrorBoundaryProps) {
     : copy.errors.boundary.noReference;
 
   return (
-    <div data-theme="lacquer" className={styles.shell} data-error-boundary="true">
+    <div className={styles.shell} data-error-boundary="true">
       <main id="main-content" className={styles.panel}>
         <Link href="/" variant="wordmark" className={styles.wordmark}>
           {copy.brand.name}
@@ -27,7 +27,7 @@ export default function ErrorBoundary({ error, reset }: ErrorBoundaryProps) {
           <code>{reference}</code>
         </p>
         <div className={styles.actions}>
-          <Button type="button" onClick={reset}>
+          <Button type="button" variant="primary" onClick={reset}>
             {copy.errors.boundary.retry}
           </Button>
           <Link href="/" variant="ctaSecondary">

@@ -57,39 +57,24 @@ test.describe('template gallery and detail', () => {
       'href',
       '/terms',
     );
-    expect(await page.locator('article form').count()).toBe(4);
+    // Gallery cards show inert scaled previews; full live demos live on each detail page.
+    for (const template of TEMPLATES) {
+      const card = page.locator('article', { hasText: template.name }).first();
+      await expect(card.locator('[inert]')).toHaveCount(1);
+      await expect(card.getByRole('link', { name: template.name, exact: true })).toHaveAttribute(
+        'href',
+        `/templates/${template.slug}`,
+      );
+      await expect(card.getByRole('link', { name: 'Lihat detail', exact: true })).toHaveAttribute(
+        'href',
+        `/templates/${template.slug}`,
+      );
+      await expect(card.getByRole('link', { name: 'Gunakan template', exact: true })).toBeVisible();
+    }
+    await expect(page.getByText('Demo berjalan lokal di browser ini')).toBeVisible();
 
-    const intake = page.locator('article', { hasText: 'Intake Klien' }).first();
-    const form = intake.locator('form');
-    await form.getByRole('button', { name: 'Kirim permintaan' }).click();
-    await expect(form.getByLabel('Nama lengkap')).toBeFocused();
-    await expect(form.getByLabel('Nama lengkap')).toHaveAttribute('aria-invalid', 'true');
-    await expect(intake.getByText('Wajib diisi.').first()).toBeVisible();
-    await expect(form.getByText('Periksa kembali isian yang ditandai.')).toBeVisible();
-
-    await form.getByLabel('Nama lengkap').fill('Uji Demo');
-    await form.getByLabel('Email').fill('uji@contoh.id');
-    await form.getByLabel('Jenis layanan').selectOption({ label: 'Situs web' });
-    await form.getByRole('button', { name: 'Kirim permintaan' }).click();
-    await expect(intake.getByText('Permintaan Anda sudah kami terima')).toBeVisible();
-    await expect(intake.getByText('Terima kasih telah mengisi intake klien.')).toBeVisible();
-    await expect(intake.locator('form')).toHaveCount(0);
-    await expect(intake.locator('[data-demo-submissions="1"]')).toHaveCount(1);
-
-    await intake.getByRole('link', { name: 'Apa yang terjadi setelah ini?' }).click();
-    await expect(intake.getByRole('heading', { name: 'Setelah formulir dikirim' })).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe('/templates');
-    await expect(intake.getByRole('heading', { level: 1, name: 'Langkah Berikutnya' })).toBeVisible();
-
-    const directory = page.locator('article', { hasText: 'Direktori Vendor' }).first();
-    await expect(directory.getByRole('table').getByText('Dapur Sedap Nusantara')).toBeVisible();
-    await directory.getByRole('link', { name: 'Cara menambah data' }).click();
-    await expect(directory.getByRole('heading', { name: 'Menjaga direktori tetap rapi' })).toBeVisible();
-
-    const calendar = page.locator('article', { hasText: 'Kalender Acara' }).first();
-    await expect(calendar.getByRole('table').getByText('Lokakarya Menulis Cerita Pendek')).toBeVisible();
-    await calendar.getByRole('link', { name: 'Panduan penyelenggara' }).click();
-    await expect(calendar.getByRole('heading', { name: 'Cara menambah acara' })).toBeVisible();
+    const intakePreview = page.locator('article', { hasText: 'Intake Klien' }).first();
+    await expect(intakePreview.getByText('Waktu respons')).toBeVisible({ timeout: 10_000 });
 
     expect(network.writes).toEqual([]);
     expect([...network.externalOrigins]).toEqual([]);
@@ -180,7 +165,7 @@ test.describe('template gallery and detail', () => {
         }
         await page.getByRole('button', { name: formCase.submit }).click();
         await expect(page.getByText(formCase.success)).toBeVisible();
-        await expect(page.locator('main form')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: formCase.submit })).toHaveCount(0);
       } else if (template.slug === 'direktori-vendor') {
         await expect(page.locator('main').getByText('Dapur Sedap Nusantara').first()).toBeVisible();
         await page.getByRole('link', { name: 'Cara menambah data' }).click();
@@ -228,16 +213,17 @@ test.describe('template gallery and detail', () => {
       expect(overflowGallery).toBeLessThanOrEqual(1);
 
       const directory = page.locator('article', { hasText: 'Direktori Vendor' }).first();
-      await expect(directory.locator('ul')).toBeVisible();
-      await expect(directory.locator('table')).toBeHidden();
-      await expect(directory.locator('ul').getByText('Dapur Sedap Nusantara')).toBeVisible();
+      await expect(directory.getByText('Dapur Sedap Nusantara').first()).toBeVisible();
+      await expect(directory.locator('table')).toHaveCount(0);
 
       await page.goto('/templates/direktori-vendor');
       const overflowDetail = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflowDetail).toBeLessThanOrEqual(1);
-      await expect(page.locator('main ul').getByText('Dapur Sedap Nusantara')).toBeVisible();
+      await expect(
+        page.locator('main').getByText('Dapur Sedap Nusantara').first(),
+      ).toBeVisible();
 
       await page.goto('/templates/intake-klien');
       await expect(

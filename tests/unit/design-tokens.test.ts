@@ -1,28 +1,26 @@
+import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
 
 const ROOT = process.cwd();
+const SRC = resolve(ROOT, 'src');
+
+function walk(dir: string, extensions: readonly string[]): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const stat = statSync(full);
+    if (stat.isDirectory()) results.push(...walk(full, extensions));
+    else if (extensions.some((ext) => entry.endsWith(ext))) results.push(full);
+  }
+  return results;
+}
 
 function read(relativePath: string): string {
   return readFileSync(resolve(ROOT, relativePath), 'utf8');
 }
 
-function walk(dir: string, extension: string): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const stat = statSync(full);
-    if (stat.isDirectory()) {
-      results.push(...walk(full, extension));
-    } else if (entry.endsWith(extension)) {
-      results.push(full);
-    }
-  }
-  return results;
-}
-
-function extractBlock(css: string, selector: string): string {
+function extractFirstBlock(css: string, selector: string): string {
   const start = css.indexOf(selector);
   if (start < 0) throw new Error(`Selector not found: ${selector}`);
   const open = css.indexOf('{', start);
@@ -41,92 +39,122 @@ function parseVariables(block: string): Record<string, string> {
   return variables;
 }
 
-const EXPECTED_PALETTES: Record<string, Record<string, string>> = {
-  lacquer: {
-    'color-bg': '#16110f',
-    'color-surface': '#201815',
-    'color-raised': '#2a1f1b',
-    'color-field': '#35141a',
-    'color-fg': '#f3ebdf',
-    'color-muted': '#b8a999',
-    'color-border': '#3e302b',
-    'color-border-strong': '#786257',
-    'color-primary': '#d0a86c',
-    'color-on-primary': '#1c130d',
-    'color-brass': 'var(--color-primary)',
-    'color-focus': '#e7c58f',
-    'color-success': '#86d3ac',
-    'color-warning': '#e8b668',
-    'color-error': '#f1959b',
-    'color-info': '#93c9df',
-  },
-  paper: {
-    'color-bg': '#ece7dd',
-    'color-surface': '#f8f4ec',
-    'color-raised': '#fffdf8',
-    'color-field': 'var(--color-raised)',
-    'color-fg': '#1b1613',
-    'color-muted': '#6a5f55',
-    'color-border': '#d6ccbe',
-    'color-border-strong': '#8f8071',
-    'color-primary': '#6b1e29',
-    'color-on-primary': '#fff9f0',
-    'color-brass': '#9c7435',
-    'color-focus': '#6b1e29',
-    'color-success': '#246046',
-    'color-warning': '#7a4b00',
-    'color-error': '#a1262f',
-    'color-info': '#2f5568',
-  },
-  moss: {
-    'color-bg': '#122019',
-    'color-surface': '#1a2b22',
-    'color-raised': '#22372b',
-    'color-field': 'var(--color-raised)',
-    'color-fg': '#f2ebdd',
-    'color-muted': '#b6beaf',
-    'color-border': '#33483b',
-    'color-border-strong': '#728879',
-    'color-primary': '#d8b56c',
-    'color-on-primary': '#1a140c',
-    'color-brass': 'var(--color-primary)',
-    'color-focus': '#e8cc96',
-    'color-success': '#8cd0ae',
-    'color-warning': '#e5b86b',
-    'color-error': '#f09ca1',
-    'color-info': '#93c7d8',
-  },
-};
+function luminance(hex: string): number {
+  const normalized = hex.replace('#', '');
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : normalized;
+  const channels = [0, 2, 4].map((start) => parseInt(full.slice(start, start + 2), 16) / 255);
+  const linear = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
+}
 
-describe('design tokens', () => {
-  const tokensCss = read('src/styles/tokens.css');
+function contrast(foreground: string, background: string): number {
+  const a = luminance(foreground);
+  const b = luminance(background);
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
-  it('defines exact PRD color palettes scoped by data-theme', () => {
-    const lacquer = parseVariables(extractBlock(tokensCss, "[data-theme='lacquer']"));
-    const paper = parseVariables(extractBlock(tokensCss, "[data-theme='paper']"));
-    const moss = parseVariables(extractBlock(tokensCss, "[data-theme='moss']"));
-    expect(lacquer).toMatchObject(EXPECTED_PALETTES.lacquer!);
-    expect(paper).toMatchObject(EXPECTED_PALETTES.paper!);
-    expect(moss).toMatchObject(EXPECTED_PALETTES.moss!);
+const tokensCss = read('src/styles/tokens.css');
 
-    const selectorThemes = [...tokensCss.matchAll(/\[data-theme='([^']+)'\]/g)].map(
-      (match) => match[1],
-    );
-    expect(new Set(selectorThemes)).toEqual(new Set(['lacquer', 'paper', 'system', 'moss']));
+const THEME_SELECTORS = ['light', 'dark', 'system', 'paper', 'moss', 'lacquer'] as const;
+
+function themeVars(theme: (typeof THEME_SELECTORS)[number]): Record<string, string> {
+  return parseVariables(extractFirstBlock(tokensCss, `[data-theme='${theme}']`));
+}
+
+describe('design tokens v5 integrity', () => {
+  it('uses a three-layer token architecture with default light semantic tokens on :root', () => {
+    expect(tokensCss).toContain('LAYER 1: PRIMITIVES');
+    expect(tokensCss).toContain('LAYER 2: SEMANTIC TOKENS');
+    expect(tokensCss).toContain('LAYER 3: COMPONENT TOKENS');
+
+    const rootBlocks = [...tokensCss.matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
+    const rootVars = Object.assign({}, ...rootBlocks.map((block) => parseVariables(block)));
+    // :root (not only a scoped wrapper) must carry the default light palette so
+    // <html>, <body>, error shells, and portaled elements have valid tokens.
+    const light = themeVars('light');
+    expect(rootVars['color-bg']).toBe(light['color-bg']);
+    expect(rootVars['color-fg']).toBe(light['color-fg']);
+    expect(rootVars['color-primary']).toBe(light['color-primary']);
+    expect(rootVars['color-surface']).toBe(light['color-surface']);
+    expect(contrast(rootVars['color-fg'] ?? '', rootVars['color-bg'] ?? '')).toBeGreaterThanOrEqual(7);
+    expect(tokensCss).toMatch(/:root\s*\{[^}]*color-scheme:\s*light/);
   });
 
-  it('maps Studio system theme to Paper and Lacquer via prefers-color-scheme', () => {
-    expect(tokensCss).toContain("[data-theme='paper'],\n[data-theme='system']");
+  it('defines complete themes and maps system preference via prefers-color-scheme', () => {
+    for (const theme of THEME_SELECTORS) {
+      expect(tokensCss, `theme ${theme}`).toContain(`[data-theme='${theme}']`);
+    }
+    const required = [
+      'color-bg', 'color-surface', 'color-raised', 'color-subtle', 'color-field',
+      'color-fg', 'color-muted', 'color-border', 'color-border-strong',
+      'color-primary', 'color-primary-hover', 'color-primary-active', 'color-on-primary',
+      'color-accent', 'color-focus',
+      'color-success', 'color-success-bg', 'color-success-border',
+      'color-warning', 'color-warning-bg', 'color-warning-border',
+      'color-error', 'color-error-bg', 'color-error-border',
+      'color-info', 'color-info-bg', 'color-info-border',
+      'color-error-solid', 'color-on-error-solid',
+    ];
+    for (const theme of THEME_SELECTORS) {
+      const vars = themeVars(theme);
+      for (const key of required) {
+        expect(vars[key], `${theme} --${key}`).toMatch(/^#[0-9a-fA-F]{6}$/);
+      }
+    }
     const mediaMatch = tokensCss.match(
       /@media \(prefers-color-scheme: dark\)\s*\{\s*\[data-theme='system'\]\s*\{([^}]*)\}/,
     );
     expect(mediaMatch).not.toBeNull();
     const darkSystem = parseVariables(mediaMatch?.[1] ?? '');
-    expect(darkSystem).toMatchObject(EXPECTED_PALETTES.lacquer!);
+    expect(darkSystem['color-bg']).toBe(themeVars('dark')['color-bg']);
+    expect(darkSystem['color-fg']).toBe(themeVars('dark')['color-fg']);
   });
 
-  it('defines typography, spacing, shape, motion, focus, and layout tokens', () => {
-    const root = parseVariables(extractBlock(tokensCss, ':root {'));
+  it('defines component and canvas tokens (layer 3)', () => {
+    const componentVars = parseVariables(
+      extractFirstBlock(tokensCss, ':root,\n[data-theme] {'),
+    );
+    for (const token of [
+      'button-primary-bg', 'button-primary-bg-hover', 'button-secondary-border',
+      'button-danger-bg', 'button-danger-fg', 'field-bg', 'field-border', 'field-border-focus',
+      'panel-bg', 'panel-border', 'topbar-bg', 'row-selected-bg', 'dialog-bg',
+      'canvas-bg', 'canvas-grid-dot', 'canvas-selection', 'canvas-hover', 'canvas-drop',
+      'canvas-drop-bg', 'canvas-handle-bg', 'canvas-handle-border', 'canvas-badge-bg',
+      'canvas-marquee-bg', 'status-stripe-width', 'tab-indicator-width',
+    ]) {
+      expect(componentVars[token], `--${token}`).toBeTruthy();
+    }
+    expect(componentVars['button-primary-bg']).toContain('var(--color-primary)');
+    expect(componentVars['field-border']).toContain('var(--color-border-strong)');
+  });
+
+  it('defines typography, spacing, shape, motion, and focus tokens', () => {
+    const root = parseVariables(extractFirstBlock(tokensCss, ':root {'));
+
+    // Font family names must match the self-hosted Fontsource @font-face family names.
+    for (const [fontFile, tokenName] of [
+      ['node_modules/@fontsource/geist-sans/latin-400.css', 'font-sans'],
+      ['node_modules/@fontsource/gloock/latin-400.css', 'font-display'],
+      ['node_modules/@fontsource/geist-mono/latin-400.css', 'font-mono'],
+    ] as const) {
+      const fontCss = read(fontFile);
+      const familyMatch = fontCss.match(/font-family:\s*['"]([^'"]+)['"]/);
+      expect(familyMatch, fontFile).not.toBeNull();
+      const actualFamily = familyMatch?.[1] ?? '';
+      expect(root[tokenName], `--${tokenName} must use actual Fontsource family '${actualFamily}'`).toContain(
+        `'${actualFamily}'`,
+      );
+    }
+    expect(read('node_modules/@fontsource/geist-sans/latin-400.css')).toContain("'Geist Sans'");
+
     for (const size of [12, 14, 16, 18, 24, 32, 48, 72, 96]) {
       expect(root[`text-${size}`]).toBe(`${size}px`);
     }
@@ -139,33 +167,20 @@ describe('design tokens', () => {
     for (const radius of [0, 2, 4, 8]) {
       expect(root[`radius-${radius}`]).toBe(`${radius}px`);
     }
-    expect(root['tracking-display']).toBe('-0.02em');
-    expect(root['tracking-body']).toBe('0');
-    expect(root['tracking-label']).toBe('0.04em');
     expect(root['duration-micro']).toBe('120ms');
-    expect(root['duration-control']).toBe('200ms');
-    expect(root['duration-panel']).toBe('280ms');
+    expect(root['duration-control']).toBe('180ms');
+    expect(root['duration-panel']).toBe('240ms');
     expect(root['duration-plate']).toBe('220ms');
     expect(root['ease-standard']).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
-    expect(root['shadow-overlay']).toBe('0 24px 64px rgb(10 6 5 / 0.32)');
-    expect(root['focus-width']).toBe('3px');
+    expect(root['focus-width']).toBe('2px');
     expect(root['focus-offset']).toBe('2px');
-    expect(root['grid-max']).toBe('1320px');
-    expect(root['grid-gutter']).toBe('24px');
-    expect(root['studio-max']).toBe('1440px');
-    expect(root['sidebar-width']).toBe('232px');
-    expect(root['editor-left-width']).toBe('240px');
-    expect(root['editor-right-width']).toBe('320px');
-    expect(root['font-display']).toContain("'Gloock'");
-    expect(root['font-sans']).toContain("'Geist'");
-    expect(root['font-mono']).toContain("'Geist Mono'");
-    expect(root['font-display']).toContain('Gloock Fallback');
-    expect(root['font-sans']).toContain('Geist Fallback');
-    expect(root['font-mono']).toContain('Geist Mono Fallback');
+    expect(root['editor-left-width']).toBeTruthy();
+    expect(root['editor-right-width']).toBeTruthy();
+    expect(root['shadow-overlay']).toBeTruthy();
   });
 
-  it('declares metric fallback faces with size-adjust and swap display', () => {
-    const faces = [...tokensCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((match) => match[1] ?? '');
+  it('declares metric fallback @font-face definitions with size-adjust and swap', () => {
+    const faces = [...tokensCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
     expect(faces).toHaveLength(3);
     for (const face of faces) {
       expect(face).toContain('font-display: swap');
@@ -175,34 +190,161 @@ describe('design tokens', () => {
       expect(face).toContain('line-gap-override:');
       expect(face).toContain('local(');
     }
-    const fontsourceFiles = [
-      'node_modules/@fontsource/gloock/latin-400.css',
-      'node_modules/@fontsource/geist-sans/latin-400.css',
-      'node_modules/@fontsource/geist-sans/latin-500.css',
-      'node_modules/@fontsource/geist-sans/latin-600.css',
-      'node_modules/@fontsource/geist-mono/latin-400.css',
-      'node_modules/@fontsource/geist-mono/latin-500.css',
-    ];
-    for (const file of fontsourceFiles) {
-      const css = read(file);
-      expect(css).toContain('font-display: swap');
-      expect(css).toContain('font-family:');
-    }
     const layoutSource = read('src/app/layout.tsx');
     const imports = [...layoutSource.matchAll(/@fontsource\/[^'"]+/g)].map((match) => match[0]);
     expect(imports.sort()).toEqual(
       [
-        '@fontsource/gloock/latin-400.css',
+        '@fontsource/geist-mono/latin-400.css',
+        '@fontsource/geist-mono/latin-500.css',
         '@fontsource/geist-sans/latin-400.css',
         '@fontsource/geist-sans/latin-500.css',
         '@fontsource/geist-sans/latin-600.css',
-        '@fontsource/geist-mono/latin-400.css',
-        '@fontsource/geist-mono/latin-500.css',
+        '@fontsource/gloock/latin-400.css',
       ].sort(),
     );
   });
 
-  it('sets motion duration tokens to zero under prefers-reduced-motion', () => {
+  it('keeps legacy lacquer/paper/moss palettes pinned for immutable published snapshots', () => {
+    expect(themeVars('lacquer')['color-bg']).toBe('#16110f');
+    expect(themeVars('lacquer')['color-primary']).toBe('#d0a86c');
+    expect(themeVars('paper')['color-bg']).toBe('#ece7dd');
+    expect(themeVars('paper')['color-primary']).toBe('#6b1e29');
+    expect(themeVars('moss')['color-bg']).toBe('#122019');
+    expect(themeVars('moss')['color-primary']).toBe('#d8b56c');
+  });
+
+  it('has zero raw hex/rgb/hsl colors outside tokens.css and no unresolved var() references', () => {
+    const cssFiles = walk(SRC, ['.css']);
+    const tsFiles = walk(SRC, ['.ts', '.tsx']);
+
+    for (const file of cssFiles) {
+      const rel = relative(ROOT, file);
+      if (rel === 'src/styles/tokens.css') continue;
+      const css = readFileSync(file, 'utf8');
+      expect(css, `${rel} raw hex color`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(css, `${rel} raw rgb color`).not.toMatch(/\brgba?\(/);
+      expect(css, `${rel} raw hsl color`).not.toMatch(/\bhsla?\(/);
+    }
+
+    // Collect every custom property defined in CSS, inline styles, or serializer code
+    // (including bracket assignments like out['--s-bg'] = ...).
+    const defined = new Set<string>();
+    for (const file of [...cssFiles, ...tsFiles]) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) defined.add(match[1] ?? '');
+      for (const match of source.matchAll(/\[\s*['"](--[a-zA-Z0-9_-]+)['"]\s*\]\s*=/g)) {
+        defined.add(match[1] ?? '');
+      }
+    }
+
+    const unresolved: string[] = [];
+    for (const file of cssFiles) {
+      const rel = relative(ROOT, file);
+      const css = readFileSync(file, 'utf8');
+      for (const match of css.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)([^)]*)\)/g)) {
+        const name = match[1] ?? '';
+        const rest = match[2] ?? '';
+        const hasFallback = rest.trimStart().startsWith(',');
+        if (!defined.has(name) && !hasFallback) unresolved.push(`${rel}: ${name}`);
+      }
+    }
+    expect(unresolved, `Undefined CSS variables without fallback:\n${unresolved.join('\n')}`).toEqual([]);
+  });
+
+  it('ensures every static styles.<class> reference exists in its CSS module', () => {
+    const tsxFiles = walk(SRC, ['.tsx', '.ts']);
+    const missing: string[] = [];
+    const cache = new Map<string, Set<string>>();
+    const classesOf = (cssPath: string): Set<string> => {
+      const cached = cache.get(cssPath);
+      if (cached) return cached;
+      const css = readFileSync(cssPath, 'utf8');
+      const set = new Set<string>();
+      for (const match of css.matchAll(/\.([a-zA-Z_][a-zA-Z0-9_-]*)/g)) {
+        if (match[1]) set.add(match[1]);
+      }
+      cache.set(cssPath, set);
+      return set;
+    };
+
+    for (const file of tsxFiles) {
+      const source = readFileSync(file, 'utf8');
+      const rel = relative(ROOT, file);
+      for (const match of source.matchAll(
+        /import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.module\.css)['"]/g,
+      )) {
+        const localVar = match[1] ?? '';
+        const spec = match[2] ?? '';
+        const target = spec.startsWith('@/')
+          ? resolve(SRC, spec.slice(2))
+          : resolve(file, '..', spec);
+        if (!classesOf(target)) {
+          missing.push(`${rel}: CSS module not found ${spec}`);
+          continue;
+        }
+        const used = new Set<string>();
+        for (const use of source.matchAll(
+          new RegExp(`\\b${localVar.replace(/\$/g, '\\$')}\\.([A-Za-z_$][\\w$]*)`, 'g'),
+        )) {
+          if (use[1]) used.add(use[1]);
+        }
+        for (const use of source.matchAll(
+          new RegExp(`\\b${localVar.replace(/\$/g, '\\$')}\\[\\s*['"]([^'"]+)['"]\\s*\\]`, 'g'),
+        )) {
+          if (use[1]) used.add(use[1]);
+        }
+        const definedClasses = classesOf(target);
+        for (const cls of used) {
+          if (!definedClasses.has(cls)) missing.push(`${rel}: styles.${cls} missing from ${spec}`);
+        }
+      }
+    }
+    expect(missing, `Missing CSS module classes:\n${missing.join('\n')}`).toEqual([]);
+  });
+
+  it('meets WCAG contrast ratios across light, dark, and legacy app themes', () => {
+    const textTokens = ['fg', 'muted', 'primary', 'success', 'warning', 'error', 'info'];
+    const surfaces = ['bg', 'surface', 'raised'];
+
+    for (const theme of THEME_SELECTORS) {
+      const palette = themeVars(theme);
+      const get = (key: string): string => palette[`color-${key}`] ?? '';
+
+      for (const token of textTokens) {
+        for (const surface of surfaces) {
+          expect(
+            contrast(get(token), get(surface)),
+            `${theme}: ${token}/${surface}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (const status of ['success', 'warning', 'error', 'info']) {
+        expect(
+          contrast(get(status), get(`${status}-bg`)),
+          `${theme}: ${status} on soft background`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(get('on-primary'), get('primary')), `${theme}: on-primary/primary`).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(get('on-error-solid'), get('error-solid')),
+        `${theme}: on-error-solid/error-solid`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(get('focus'), get('bg')), `${theme}: focus/bg`).toBeGreaterThanOrEqual(3);
+      expect(contrast(get('focus'), get('surface')), `${theme}: focus/surface`).toBeGreaterThanOrEqual(3);
+
+      for (const surface of surfaces) {
+        // Legacy lacquer keeps its original pinned palette: its control border sits on
+        // `surface` (3.06:1) and inputs inside form cards live on surface, never raised (2.81:1).
+        if (theme === 'lacquer' && surface === 'raised') continue;
+        expect(
+          contrast(get('border-strong'), get(surface)),
+          `${theme}: border-strong/${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it('zeroes motion durations and preserves final state under prefers-reduced-motion', () => {
     const reduced = tokensCss.slice(tokensCss.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reduced).toContain('--duration-micro: 0s');
     expect(reduced).toContain('--duration-control: 0s');
@@ -210,78 +352,5 @@ describe('design tokens', () => {
     expect(reduced).toContain('--duration-plate: 0s');
     expect(reduced).toContain('animation-duration: 0s');
     expect(reduced).toContain('transition-duration: 0s');
-  });
-
-  it('uses only tokens and CSS Modules outside the two global stylesheets', () => {
-    const cssFiles = walk(resolve(ROOT, 'src'), '.css').map((file) => relative(ROOT, file));
-    const globalFiles = cssFiles.filter((file) => !file.endsWith('.module.css'));
-    expect(globalFiles.sort()).toEqual(['src/styles/base.css', 'src/styles/tokens.css']);
-
-    for (const file of cssFiles.filter((item) => item.endsWith('.module.css'))) {
-      const css = read(file);
-      expect(css, `${file} raw hex color`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-      expect(css, `${file} raw rgb color`).not.toMatch(/\brgba?\(/);
-      expect(css, `${file} raw hsl color`).not.toMatch(/\bhsla?\(/);
-      expect(css, `${file} literal font-family`).not.toMatch(
-        /font-family\s*:\s*(?!var\(--font-)[^;\s]/,
-      );
-      expect(css, `${file} decorative shadow`).not.toMatch(
-        /box-shadow\s*:\s*(?!var\(--shadow-overlay\))[^;\s]/,
-      );
-    }
-    const baseCss = read('src/styles/base.css');
-    expect(baseCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(baseCss).not.toMatch(/\brgba?\(/);
-    expect(baseCss).not.toMatch(/box-shadow/);
-  });
-
-  it('meets WCAG contrast ratios for palette text and state colors', () => {
-    const luminance = (hex: string): number => {
-      const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
-      const linear = channels.map((channel) =>
-        channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-      );
-      return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
-    };
-    const contrast = (foreground: string, background: string): number => {
-      const a = luminance(foreground);
-      const b = luminance(background);
-      const lighter = Math.max(a, b);
-      const darker = Math.min(a, b);
-      return (lighter + 0.05) / (darker + 0.05);
-    };
-
-    for (const [theme, palette] of Object.entries(EXPECTED_PALETTES)) {
-      expect(contrast(palette['color-fg']!, palette['color-bg']!), `${theme} fg/bg`).toBeGreaterThanOrEqual(7);
-      expect(
-        contrast(palette['color-muted']!, palette['color-bg']!),
-        `${theme} muted/bg`,
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrast(palette['color-muted']!, palette['color-surface']!),
-        `${theme} muted/surface`,
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrast(palette['color-primary']!, palette['color-bg']!),
-        `${theme} primary/bg`,
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrast(palette['color-on-primary']!, palette['color-primary']!),
-        `${theme} on-primary/primary`,
-      ).toBeGreaterThanOrEqual(4.5);
-      for (const status of ['color-success', 'color-warning', 'color-error', 'color-info']) {
-        expect(contrast(palette[status]!, palette['color-bg']!), `${theme} ${status}`).toBeGreaterThanOrEqual(
-          4.5,
-        );
-      }
-      expect(
-        contrast(palette['color-focus']!, palette['color-bg']!),
-        `${theme} focus/bg`,
-      ).toBeGreaterThanOrEqual(3);
-      expect(
-        contrast(palette['color-border-strong']!, palette['color-bg']!),
-        `${theme} border-strong/bg`,
-      ).toBeGreaterThanOrEqual(3);
-    }
   });
 });

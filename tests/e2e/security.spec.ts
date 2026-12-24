@@ -73,7 +73,7 @@ test.describe('production security headers and CSP', () => {
     ).toBeVisible();
     await page.getByRole('tab', { name: 'Permintaan Booking' }).click();
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Permintaan Booking' }),
+      page.getByRole('tabpanel').getByRole('heading', { name: 'Permintaan Booking' }),
     ).toBeVisible();
     expect(cspErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

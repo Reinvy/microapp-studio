@@ -1,6 +1,12 @@
 'use client';
 
 import NextLink from 'next/link';
+import '@fontsource/gloock/latin-400.css';
+import '@fontsource/geist-sans/latin-400.css';
+import '@fontsource/geist-sans/latin-500.css';
+import '@fontsource/geist-sans/latin-600.css';
+import '@fontsource/geist-mono/latin-400.css';
+import '@fontsource/geist-mono/latin-500.css';
 import '@/styles/tokens.css';
 import '@/styles/base.css';
 import { copy, interpolate } from '@/lib/copy';
@@ -17,9 +23,9 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
     : copy.errors.boundary.noReference;
 
   return (
-    <html lang="id">
+    <html lang="id" data-theme="light">
       <body>
-        <div data-theme="lacquer" className={styles.shell} data-error-boundary="global">
+        <div className={styles.shell} data-error-boundary="global">
           <main id="main-content" className={styles.panel}>
             <NextLink href="/" prefetch={false} className={styles.wordmark}>
               {copy.brand.name}

@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { loginWithMagicLink, uniqueEmail } from './helpers';
+import {
+  closePublishReview,
+  createAppFromTemplate,
+  createBlankApp,
+  loginWithMagicLink,
+  publishEditorApp,
+  uniqueEmail,
+} from './helpers';
 
 const ROUTES = [
   '/',
@@ -53,9 +60,7 @@ for (const viewport of [
       page,
     }) => {
       await loginWithMagicLink(page, uniqueEmail('axe-editor'));
-      await page.goto('/studio/new');
-      await page.getByRole('button', { name: 'Mulai kosong' }).click();
-      await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+      await createBlankApp(page);
       await page.evaluate(() => document.fonts.ready);
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -75,9 +80,7 @@ test.describe('editor accessibility 768px', () => {
     page,
   }) => {
     await loginWithMagicLink(page, uniqueEmail('axe-editor-tablet'));
-    await page.goto('/studio/new');
-    await page.getByRole('button', { name: 'Mulai kosong' }).click();
-    await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
+    await createBlankApp(page);
     await page.evaluate(() => document.fonts.ready);
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -87,7 +90,7 @@ test.describe('editor accessibility 768px', () => {
     );
     expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
 
-    await page.getByRole('button', { name: 'Atur', exact: true }).click();
+    await page.getByRole('button', { name: 'Buka panel Atur', exact: true }).click();
     await page.evaluate(() => document.fonts.ready);
     const sheetResults = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -111,20 +114,10 @@ for (const viewport of [
       browser,
     }) => {
       await loginWithMagicLink(page, uniqueEmail('axe-public'));
-      await page.goto('/studio/new?template=intake-klien');
-      await page.getByRole('button', { name: 'Gunakan template ini' }).click();
-      await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
-      const appId = page.url().split('/').pop() ?? '';
+      const appId = await createAppFromTemplate(page, 'intake-klien');
       const slug = `axe-publik-${crypto.randomUUID().slice(0, 8)}`;
-      await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
-      const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
-      await expect(review).toBeVisible();
-      await review.getByLabel('Slug publik').fill(slug);
-      await review.getByRole('button', { name: 'Terbitkan sekarang', exact: true }).click();
-      await expect(review.getByText('Aplikasi berhasil diterbitkan')).toBeVisible({
-        timeout: 5_000,
-      });
-      await review.getByRole('button', { name: 'Tutup', exact: true }).click();
+      await publishEditorApp(page, slug);
+      await closePublishReview(page);
 
       await page.goto(`/studio/${appId}/versions`);
       await page.evaluate(() => document.fonts.ready);

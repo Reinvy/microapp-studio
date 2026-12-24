@@ -8,17 +8,25 @@ export function createNonce(): string {
   return randomBytes(16).toString('base64');
 }
 
-export function buildCsp(nonce: string): string {
+export function buildCsp(nonce: string, options: { development?: boolean } = {}): string {
   if (!nonce || /[;\s'"]/.test(nonce)) {
     throw new Error('Invalid CSP nonce');
   }
+  // React/Turbopack dev mode requires dynamic code evaluation for debugging
+  // features such as reconstructing call stacks. Production keeps a strict
+  // nonce-only script-src without 'unsafe-eval'.
+  const scriptSrc = options.development
+    ? `script-src 'self' 'nonce-${nonce}' 'unsafe-eval'`
+    : `script-src 'self' 'nonce-${nonce}'`;
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'`,
+    scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self' data: https:",
     "font-src 'self'",
     "connect-src 'self'",
+    "frame-src 'none'",
+    "worker-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
     "form-action 'self'",

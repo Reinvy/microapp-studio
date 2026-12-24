@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { sql } from '@/db/client';
 import { copy } from '@/lib/copy';
 import { createApp, loadDraft, saveDraft } from '@/modules/apps/server/apps';
-import { getPublishedRuntime, publishApp } from '@/modules/apps/server/publish';
+import { createEmptyDocument } from '@/modules/apps/factories';
+import { getPublishedRuntime, listVersions, publishApp } from '@/modules/apps/server/publish';
+import { openCsvExport } from '@/modules/records/server/export';
 import {
   HONEYPOT_FIELD_NAME,
   PUBLIC_FORM_HIDDEN_FIELDS,
@@ -92,7 +94,20 @@ async function countRecords(appId: string): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
-async function seedRecords(appId: string, versionId: string, count: number): Promise<void> {
+async function readAllCsv(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let output = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    output += decoder.decode(value, { stream: true });
+  }
+  output += decoder.decode();
+  return output;
+}
+
+async function seedRecords(appId: string, versionId: string | null, count: number): Promise<void> {
   if (count <= 0) return;
   const now = NOW.toISOString();
   await sql`
@@ -371,15 +386,17 @@ describe('manual record CRUD, search, pagination, and effective document validat
     expect(made.ok).toBe(true);
     if (!made.ok) return;
 
-    const syntheticVersion = await sql<{ version: number; id: string }[]>`
+    const draftVersions = await sql<{ version: number; id: string }[]>`
       SELECT id, version FROM app_versions WHERE app_id = ${appId} ORDER BY version
     `;
-    expect(syntheticVersion).toHaveLength(1);
-    expect(syntheticVersion[0]?.version).toBe(0);
+    expect(draftVersions).toHaveLength(0);
+    const neverPublishedVersions = await listVersions('user-1', appId);
+    expect(neverPublishedVersions.ok).toBe(true);
+    if (neverPublishedVersions.ok) expect(neverPublishedVersions.data.versions).toEqual([]);
     const stored = await sql<
-      { version_id: string; collection_key: string; data: Record<string, unknown> }[]
+      { version_id: string | null; collection_key: string; data: Record<string, unknown> }[]
     >`SELECT version_id, collection_key, data FROM app_records WHERE id = ${made.data.id}`;
-    expect(stored[0]?.version_id).toBe(syntheticVersion[0]?.id);
+    expect(stored[0]?.version_id).toBeNull();
     expect(stored[0]?.collection_key).toBe('intake_klien');
     expect(stored[0]?.data).toMatchObject({
       nama: 'Budi Santoso',
@@ -456,7 +473,7 @@ describe('manual record CRUD, search, pagination, and effective document validat
       code: 'NOT_FOUND',
     });
 
-    await seedRecords(appId, syntheticVersion[0]!.id, 55);
+    await seedRecords(appId, null, 55);
     const pageOne = await listCollectionRecords('user-1', appId, {
       collectionKey: 'intake_klien',
       page: 1,
@@ -546,5 +563,129 @@ describe('manual record CRUD, search, pagination, and effective document validat
     );
     expect(updateInvalid.ok).toBe(false);
     if (!updateInvalid.ok) expect(updateInvalid.code).toBe('VALIDATION');
+
+    await sql`
+      UPDATE app_records
+      SET data = data || '{"catatan_internal":"jangan dihapus"}'::jsonb
+      WHERE id = ${createdManual.data.id}
+    `;
+    const mergedUpdate = await updateManualRecord(
+      'user-1',
+      appId,
+      createdManual.data.id,
+      'intake_klien',
+      {
+        nama: 'Tetap Lengkap',
+        email: 'tetap@example.test',
+        jenis_layanan: 'Situs web',
+      },
+    );
+    expect(mergedUpdate.ok).toBe(true);
+    const mergedRows = await sql<{ data: Record<string, unknown> }[]>`
+      SELECT data FROM app_records WHERE id = ${createdManual.data.id}
+    `;
+    expect(mergedRows[0]?.data.catatan_internal).toBe('jangan dihapus');
+    expect(mergedRows[0]?.data.nama).toBe('Tetap Lengkap');
+  });
+
+  it('keeps archived collections visible, editable, exportable, and deletable after removal from published version', async () => {
+    const created = await createApp('user-1', 'intake-klien');
+    if (!created.ok) throw new Error('create app failed');
+    const appId = created.data.id;
+
+    const manual = await createManualRecord('user-1', appId, 'intake_klien', {
+      nama: 'Rekaman Arsip',
+      email: 'arsip@example.test',
+      jenis_layanan: 'Situs web',
+      catatan: 'Catatan lama',
+    });
+    expect(manual.ok).toBe(true);
+    if (!manual.ok) return;
+
+    const countBeforeRemove = await countRecords(appId);
+    expect(countBeforeRemove).toBe(1);
+    await sql`
+      UPDATE app_records
+      SET data = data || '{"ExtraLegacyKey":"nilai lama"}'::jsonb
+      WHERE id = ${manual.data.id}
+    `;
+
+    const draft = await loadDraft('user-1', appId);
+    if (!draft.ok) throw new Error('load draft failed');
+    const stripped = createEmptyDocument();
+    const saved = await saveDraft('user-1', appId, {
+      document: stripped,
+      expectedRevision: draft.data.draftRevision,
+    });
+    expect(saved.ok).toBe(true);
+
+    const published = await publishApp('user-1', appId, { slug: 'arsip-koleksi' });
+    expect(published.ok).toBe(true);
+
+    const context = await getRecordManagementContext('user-1', appId);
+    expect(context.ok).toBe(true);
+    if (!context.ok) return;
+    expect(context.data.collections.map((item) => item.key)).toContain('intake_klien');
+    expect(context.data.archivedKeys).toEqual(['intake_klien']);
+    const archivedCollection = context.data.collections.find((item) => item.key === 'intake_klien');
+    expect(archivedCollection?.archived).toBe(true);
+    expect(archivedCollection?.fields.every((field) => field.required === false)).toBe(true);
+
+    const listedWithoutContext = await listCollectionRecords('user-1', appId, {
+      collectionKey: 'intake_klien',
+    });
+    expect(listedWithoutContext.ok).toBe(true);
+    if (listedWithoutContext.ok) expect(listedWithoutContext.data.total).toBe(1);
+
+    const listedWithContext = await listCollectionRecords(
+      'user-1',
+      appId,
+      { collectionKey: 'intake_klien', query: 'Arsip' },
+      context.data,
+    );
+    expect(listedWithContext.ok).toBe(true);
+    if (listedWithContext.ok) {
+      expect(listedWithContext.data.total).toBe(1);
+      expect(listedWithContext.data.items[0]?.id).toBe(manual.data.id);
+    }
+
+    const updated = await updateManualRecord('user-1', appId, manual.data.id, 'intake_klien', {
+      nama: 'Nama Arsip Baru',
+      email: 'arsip.baru@example.test',
+      catatan: 'Catatan lama',
+    });
+    expect(updated).toEqual({ ok: true, data: { id: manual.data.id } });
+    const afterUpdateRows = await sql<{ data: Record<string, unknown> }[]>`
+      SELECT data FROM app_records WHERE id = ${manual.data.id}
+    `;
+    expect(afterUpdateRows[0]?.data.nama).toBe('Nama Arsip Baru');
+    expect(afterUpdateRows[0]?.data.email).toBe('arsip.baru@example.test');
+    expect(afterUpdateRows[0]?.data.ExtraLegacyKey).toBe('nilai lama');
+    expect(afterUpdateRows[0]?.data.catatan).toBe('Catatan lama');
+
+    const exported = await openCsvExport('user-1', appId, 'intake_klien');
+    expect(exported.ok).toBe(true);
+    if (exported.ok) {
+      const csv = await readAllCsv(exported.data.stream);
+      expect(csv).toContain('nama,');
+      expect(csv).toContain('Nama Arsip Baru');
+      expect(csv).toContain('created_at');
+    }
+
+    const foreignDelete = await deleteManualRecord('user-1', appId, manual.data.id, 'wrong_key');
+    expect(foreignDelete.ok).toBe(false);
+    expect(await countRecords(appId)).toBe(1);
+
+    expect(await deleteManualRecord('user-1', appId, manual.data.id, 'intake_klien')).toEqual({
+      ok: true,
+      data: { id: manual.data.id },
+    });
+    expect(await countRecords(appId)).toBe(0);
+    const afterDeleteContext = await getRecordManagementContext('user-1', appId);
+    expect(afterDeleteContext.ok).toBe(true);
+    if (afterDeleteContext.ok) {
+      expect(afterDeleteContext.data.archivedKeys).toEqual([]);
+      expect(afterDeleteContext.data.collections).toHaveLength(0);
+    }
   });
 });

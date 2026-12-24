@@ -2,12 +2,13 @@ import { cache } from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { auth } from '../auth';
+import { DEFAULT_STUDIO_THEME, parseStudioTheme, type StudioTheme } from '../theme';
 
 export interface CurrentUser {
   id: string;
   email: string;
   name: string;
-  studioTheme: string;
+  studioTheme: StudioTheme;
 }
 
 export const getCurrentSession = cache(async () => {
@@ -23,7 +24,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     email: session.user.email,
     name: session.user.name,
     studioTheme:
-      typeof session.user.studioTheme === 'string' ? session.user.studioTheme : 'system',
+      (typeof session.user.studioTheme === 'string'
+        ? parseStudioTheme(session.user.studioTheme)
+        : null) ?? DEFAULT_STUDIO_THEME,
   };
 }
 

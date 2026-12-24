@@ -2,26 +2,19 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
+  closePublishReview,
+  createAppFromTemplate,
   loginWithMagicLink,
+  publishEditorApp,
   publishedVersionId,
   seedTestRecords,
   uniqueEmail,
 } from './helpers';
 
 async function createPublishedTemplateApp(page: Page, slug: string): Promise<string> {
-  await page.goto('/studio/new?template=intake-klien');
-  await page.getByRole('button', { name: 'Gunakan template ini' }).click();
-  await expect(page).toHaveURL(/\/studio\/[0-9a-f-]+$/);
-  const appId = page.url().split('/').pop() ?? '';
-  await page.getByRole('button', { name: 'Terbitkan', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Terbitkan aplikasi' });
-  await expect(review).toBeVisible();
-  await review.getByLabel('Slug publik').fill(slug);
-  await review.getByRole('button', { name: 'Terbitkan sekarang', exact: true }).click();
-  await expect(review.getByText('Aplikasi berhasil diterbitkan')).toBeVisible({
-    timeout: 5_000,
-  });
-  await review.getByRole('button', { name: 'Tutup', exact: true }).click();
+  const appId = await createAppFromTemplate(page, 'intake-klien');
+  await publishEditorApp(page, slug);
+  await closePublishReview(page);
   return appId;
 }
 
