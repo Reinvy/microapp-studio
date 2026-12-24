@@ -1,0 +1,39 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  transition:
+    background-color var(--duration-control) var(--ease-standard),
+    color var(--duration-control) var(--ease-standard);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.skipLink {
+  position: fixed;
+  top: var(--space-8);
+  left: var(--space-8);
+  z-index: var(--z-overlay);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: var(--space-8) var(--space-16);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border: var(--border-width) solid var(--color-primary);
+  border-radius: var(--radius-8);
+  text-decoration: none;
+  transform: translateY(calc(-100% - var(--space-32)));
+  transition: transform var(--duration-micro) var(--ease-standard);
+}
+
+.skipLink:focus-visible {
+  transform: translateY(0);
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}

@@ -1,111 +1,135 @@
 #!/usr/bin/env node
 /**
- * check-budget.mjs — per-route JavaScript budget.
+ * Measures client JS gzip budgets from a production `next build` (Turbopack / Next 16).
  *
- * Starts the production server, loads each budgeted route, and sums the gzip size
- * of the scripts the document actually requests. This measures first-load JS as a
- * browser sees it, which is the number the budget is about.
- *
- * Usage: node scripts/check-budget.mjs [--json]
- * Env:   PORT (default 3210), BUDGET_KIB (default 250)
+ * For each route we read its generated `*_client-reference-manifest.js`, extract the
+ * client static JS chunks (`/_next/static/chunks/*.js`), and report:
+ *  - `routeStaticJsGzipKb`: gzip bytes of client static chunks referenced by the route
+ *  - `sharedRuntimeJsGzipKb`: rootMainFiles from build-manifest.json (Next/React runtime)
+ *  - `totalUpperBoundJsGzipKb`: route static chunks + rootMainFiles (upper bound; may include
+ *    chunks loaded asynchronously, so it is intentionally conservative)
+ *  - `deltaOverBaselineKb`: routeStatic minus the lightweight `/privacy` baseline route,
+ *    approximating route-specific client JS beyond shared app chunks.
  */
-import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { join, resolve } from 'node:path';
 
-const ROOT = resolve(import.meta.dirname, '..');
-const APP_DIR = join(ROOT, 'apps', 'studio-web');
-const PORT = Number(process.env.PORT ?? 3210);
-const BUDGET_KIB = Number(process.env.BUDGET_KIB ?? 250);
-const BUDGET_BYTES = BUDGET_KIB * 1024;
-const BUDGETED_ROUTES = ['/', '/app/studio.p000000000000'];
-const START_TIMEOUT_MS = 60_000;
+const ROOT = process.cwd();
+const NEXT_DIR = resolve(ROOT, '.next');
+const appPathsPath = resolve(NEXT_DIR, 'server', 'app-paths-manifest.json');
+const buildManifestPath = resolve(NEXT_DIR, 'build-manifest.json');
 
-function fail(message) {
-  console.error(message);
+if (!existsSync(appPathsPath) || !existsSync(buildManifestPath)) {
+  console.error('Missing production build manifests. Run `npm run build` first.');
+  process.exit(2);
+}
+
+const appPaths = JSON.parse(readFileSync(appPathsPath, 'utf8'));
+const buildManifest = JSON.parse(readFileSync(buildManifestPath, 'utf8'));
+const rootMain = (buildManifest.rootMainFiles ?? []).filter((file) => file.endsWith('.js'));
+
+function gzipOfFiles(files) {
+  let bytes = 0;
+  const missing = [];
+  for (const rel of new Set(files)) {
+    const full = resolve(NEXT_DIR, rel);
+    if (!existsSync(full)) {
+      missing.push(rel);
+      continue;
+    }
+    bytes += gzipSync(readFileSync(full), { level: 9 }).length;
+  }
+  return { bytes, missing };
+}
+
+function manifestFor(appPathKey) {
+  const serverEntry = appPaths[appPathKey];
+  if (typeof serverEntry !== 'string') return null;
+  const manifestRel = serverEntry.replace(/\.js$/, '_client-reference-manifest.js');
+  const full = resolve(NEXT_DIR, 'server', manifestRel);
+  return existsSync(full) ? full : null;
+}
+
+function staticChunksFor(appPathKey) {
+  const full = manifestFor(appPathKey);
+  if (!full) return null;
+  const source = readFileSync(full, 'utf8');
+  const start = source.indexOf('const s = [');
+  const end = source.indexOf('];', start);
+  if (start < 0 || end < 0) return [];
+  const segment = source.slice(start, end);
+  const chunks = new Set();
+  for (const match of segment.matchAll(/(?:p0|p2)\+"([^"]+\.js)"/g)) {
+    if (match[1]) chunks.add(`static/chunks/${match[1]}`);
+  }
+  for (const match of segment.matchAll(/"((?:static\/chunks|\/_next\/static\/chunks)\/[^"]+\.js)"/g)) {
+    if (match[1]) chunks.add(match[1].replace(/^\/_next\//, ''));
+  }
+  return [...chunks];
+}
+
+const rootBytes = gzipOfFiles(rootMain).bytes;
+
+const baselineKey = '/(public)/privacy/page';
+const baselineChunks = staticChunksFor(baselineKey) ?? [];
+const baselineStaticBytes = gzipOfFiles(baselineChunks).bytes;
+
+const CHECKS = [
+  { name: 'landing', appPathKey: '/(public)/page', label: '/', maxTotalKb: 250, maxDeltaKb: 45 },
+  { name: 'templates', appPathKey: '/(public)/templates/page', label: '/templates', maxTotalKb: 250, maxDeltaKb: 45 },
+  { name: 'template-detail', appPathKey: '/(public)/templates/[slug]/page', label: '/templates/[slug]', maxTotalKb: 250, maxDeltaKb: 45 },
+  { name: 'login', appPathKey: '/(public)/login/page', label: '/login', maxTotalKb: 250, maxDeltaKb: 45 },
+  { name: 'public-app', appPathKey: '/a/[slug]/page', label: '/a/[slug]', maxTotalKb: 260, maxDeltaKb: 80 },
+  { name: 'editor-canvas', appPathKey: '/(studio)/studio/[appId]/page', label: '/studio/[appId]', maxTotalKb: 520, maxDeltaKb: 165 },
+];
+
+const results = [];
+let failed = false;
+
+for (const check of CHECKS) {
+  const chunks = staticChunksFor(check.appPathKey);
+  if (chunks === null) {
+    console.error(`Missing client reference manifest for ${check.appPathKey}`);
+    failed = true;
+    continue;
+  }
+  const routeGzip = gzipOfFiles(chunks);
+  const totalBytes = routeGzip.bytes + rootBytes;
+  const deltaBytes = Math.max(0, routeGzip.bytes - baselineStaticBytes);
+  const totalKb = Number((totalBytes / 1024).toFixed(1));
+  const staticKb = Number((routeGzip.bytes / 1024).toFixed(1));
+  const deltaKb = Number((deltaBytes / 1024).toFixed(1));
+  const ok = totalKb <= check.maxTotalKb && deltaKb <= check.maxDeltaKb;
+  if (!ok || routeGzip.missing.length > 0) failed = true;
+  results.push({
+    route: check.label,
+    staticChunkCount: chunks.length,
+    routeStaticJsGzipKb: staticKb,
+    deltaOverBaselineKb: deltaKb,
+    sharedRootMainJsGzipKb: Number((rootBytes / 1024).toFixed(1)),
+    totalUpperBoundJsGzipKb: totalKb,
+    budget: { totalUpperBoundKb: check.maxTotalKb, deltaOverBaselineKb: check.maxDeltaKb },
+    pass: ok,
+  });
+}
+
+console.log(
+  JSON.stringify(
+    {
+      measurement: 'Next 16 Turbopack client-reference-manifest + build-manifest rootMainFiles',
+      rootMainFilesCount: rootMain.length,
+      baselineRoute: '/privacy',
+      baselineStaticJsGzipKb: Number((baselineStaticBytes / 1024).toFixed(1)),
+      results,
+    },
+    null,
+    2,
+  ),
+);
+
+if (failed) {
+  console.error('JavaScript bundle budget check FAILED.');
   process.exit(1);
 }
-
-if (!existsSync(join(APP_DIR, '.next', 'BUILD_ID'))) {
-  fail('build output missing; run `npm run build` first');
-}
-
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], {
-  cwd: APP_DIR,
-  stdio: ['ignore', 'ignore', 'inherit'],
-  env: { ...process.env, NODE_ENV: 'production' },
-});
-
-async function waitForServer() {
-  const deadline = Date.now() + START_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${PORT}/theme-init.js`, { method: 'HEAD' });
-      if (response.ok) return;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolveWait) => setTimeout(resolveWait, 250));
-  }
-  throw new Error('server did not start in time');
-}
-
-/** Gzip size of a `/_next/static/...` URL, read from the build directory. */
-function scriptSize(url) {
-  const path = url.replace(/^\/_next\//, '');
-  const absolute = join(APP_DIR, '.next', path.split('?')[0]);
-  if (!existsSync(absolute) || !statSync(absolute).isFile()) return 0;
-  return gzipSync(readFileSync(absolute)).byteLength;
-}
-
-function scriptsOf(html) {
-  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)]
-    .map((match) => match[1])
-    .filter((src) => src.startsWith('/_next/static/'));
-}
-
-async function main() {
-  await waitForServer();
-  const rows = [];
-  for (const route of BUDGETED_ROUTES) {
-    const response = await fetch(`http://127.0.0.1:${PORT}${route}`);
-    const html = await response.text();
-    const scripts = [...new Set(scriptsOf(html))];
-    const bytes = scripts.reduce((total, src) => total + scriptSize(src), 0);
-    rows.push({ route, scripts: scripts.length, bytes });
-  }
-
-  if (process.argv.includes('--json')) {
-    console.log(JSON.stringify({ budgetKib: BUDGET_KIB, routes: rows }, null, 2));
-    return;
-  }
-
-  const violations = rows.filter((row) => row.bytes > BUDGET_BYTES);
-  for (const row of rows) {
-    console.log(
-      `${row.bytes > BUDGET_BYTES ? '!' : '*'} ${row.route.padEnd(30)} ${(row.bytes / 1024)
-        .toFixed(1)
-        .padStart(8)} KiB gzip (${row.scripts} scripts)`,
-    );
-  }
-  if (violations.length > 0) {
-    for (const violation of violations) {
-      console.error(
-        `budget exceeded: ${violation.route} ${(violation.bytes / 1024).toFixed(1)} KiB > ${BUDGET_KIB} KiB`,
-      );
-    }
-    process.exitCode = 1;
-    return;
-  }
-  console.log(`budget check: OK (${BUDGETED_ROUTES.join(', ')} ≤ ${BUDGET_KIB} KiB gzip)`);
-}
-
-try {
-  await main();
-} catch (error) {
-  console.error(`budget check failed: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
-} finally {
-  server.kill('SIGTERM');
-}
+console.log('JavaScript bundle budgets PASSED.');

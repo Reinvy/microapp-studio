@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "studio_theme" text DEFAULT 'system' NOT NULL;

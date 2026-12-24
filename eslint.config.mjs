@@ -1,61 +1,115 @@
-import js from '@eslint/js';
-import tseslint from 'typescript-eslint';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTypescript from 'eslint-config-next/typescript';
 
-/**
- * Shared lint config for non-Next packages (`packages/*`, `scripts`, templates).
- * `apps/studio-web` keeps its own Next.js config.
- */
-export default tseslint.config(
+const legacyPackages = [
+  'tailwindcss',
+  'tailwindcss/**',
+  '@tailwindcss/**',
+  'zustand',
+  'zustand/**',
+  'dexie',
+  'dexie/**',
+  'monaco-editor',
+  'monaco-editor/**',
+  'sql.js',
+  'sql.js/**',
+  '@sqlite.org/**',
+  'wa-sqlite',
+  'wa-sqlite/**',
+  'absurd-sql',
+  'absurd-sql/**',
+  'iframe-resizer',
+  '@microapp/**',
+];
+
+const serverOnlyPatterns = [
+  {
+    group: [
+      '@/db/**',
+      '@/db',
+      '**/db/**',
+      '**/modules/*/server/**',
+      'next/headers',
+      'postgres',
+      'better-auth',
+      'better-auth/**',
+      '@/modules/accounts/auth',
+      '@/lib/logger',
+    ],
+    message: 'Client components and shared UI must not import database, auth, or server modules.',
+  },
+];
+
+const clientAppImportPattern = {
+  regex: '^@/app/(?!.*\\/actions(?:\\.ts)?$).*',
+  message: 'Client components may import src/app only through actions.ts server entry points.',
+};
+
+const config = [
+  ...nextVitals,
+  ...nextTypescript,
   {
     ignores: [
-      '**/node_modules/**',
-      '**/.next/**',
-      '**/dist/**',
-      '**/build/**',
-      '**/target/**',
-      'packages/runtime-web/wasm/**',
-      'apps/studio-web/public/**',
-      'packages/runtime-web/src/muip/catalog.generated.ts',
-      '**/*.d.ts',
+      '.next/**',
+      'coverage/**',
+      'playwright-report/**',
+      'test-results/**',
+      'blob-report/**',
+      'drizzle/**',
+      '.impeccable/**',
+      '.opencode/**',
+      '.tmp/**',
+      'next-env.d.ts',
     ],
   },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
   {
-    files: ['**/*.ts', '**/*.tsx', '**/*.mjs'],
-    languageOptions: {
-      ecmaVersion: 2023,
-      sourceType: 'module',
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
     },
     rules: {
-      'no-eval': 'error',
-      'no-new-func': 'error',
-      'no-implied-eval': 'error',
-      'no-restricted-globals': [
-        'error',
-        { name: 'eval', message: 'eval is banned in this repository (ADR-0014).' },
-        { name: 'Function', message: 'new Function is banned (ADR-0014).' },
-      ],
-      'no-restricted-properties': [
-        'error',
-        { object: 'document', property: 'write', message: 'document.write is banned in the runtime.' },
-      ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "MemberExpression[property.name='innerHTML']",
-          message: 'innerHTML is banned; render MUIP nodes with textContent (ADR-0014).',
-        },
-        {
-          selector: "MemberExpression[property.name='outerHTML']",
-          message: 'outerHTML is banned; render MUIP nodes with textContent (ADR-0014).',
-        },
-        {
-          selector: "MemberExpression[property.name='insertAdjacentHTML']",
-          message: 'insertAdjacentHTML is banned (ADR-0014).',
-        },
-      ],
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/ban-ts-comment': ['error', { 'ts-ignore': true, 'ts-nocheck': true }],
+      'react/no-danger': 'error',
     },
   },
-);
+  {
+    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [...legacyPackages.map((name) => ({ group: [name], message: 'Legacy v3 packages are not allowed.' }))] }],
+    },
+  },
+  {
+    files: ['src/modules/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...legacyPackages.map((name) => ({ group: [name], message: 'Legacy v3 packages are not allowed.' })),
+            {
+              group: ['@/app/**', '**/app/**'],
+              message: 'Modules must not import src/app code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/components/**/*.{ts,tsx}', '**/*.client.tsx', '**/*-client.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...legacyPackages.map((name) => ({ group: [name], message: 'Legacy v3 packages are not allowed.' })),
+            ...serverOnlyPatterns,
+            clientAppImportPattern,
+          ],
+        },
+      ],
+    },
+  },
+];
+
+export default config;
