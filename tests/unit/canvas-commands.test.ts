@@ -651,4 +651,43 @@ describe('canvas commands & tree operations', () => {
     expect(cleared.theme).toBe('paper');
     expect(findNodeLocation(doc.pages[0]!.nodes, 'nonexistent')).toBeNull();
   });
+
+  it('prevents nesting forms via paste, move of form-containing subtrees, and contactForm preset', () => {
+    let doc = makeBaseDoc();
+    const pageId = firstPageId(doc);
+    const outerForm = mustInsert(doc, 'form', pageId);
+    doc = outerForm.doc;
+
+    const stackWithForm = mustInsert(doc, 'stack', pageId);
+    doc = stackWithForm.doc;
+    const innerForm = mustInsert(doc, 'form', pageId, { targetParentId: stackWithForm.id });
+    doc = innerForm.doc;
+
+    const formNode = findNodeById(doc.pages[0]!.nodes, outerForm.id)!;
+    const stackNode = findNodeById(doc.pages[0]!.nodes, stackWithForm.id)!;
+
+    // Pasting a form or container with a form directly into another form is rejected.
+    const pasteDirect = pasteComponentsCommand(doc, pageId, [formNode], {
+      targetParentId: outerForm.id,
+      createId,
+    });
+    expect(pasteDirect.ok).toBe(false);
+
+    const pasteContainer = pasteComponentsCommand(doc, pageId, [stackNode], {
+      targetParentId: outerForm.id,
+      createId,
+    });
+    expect(pasteContainer.ok).toBe(false);
+
+    // Moving a container that contains a form into another form is rejected.
+    const moveContainer = moveComponentsCommand(doc, pageId, [stackWithForm.id], outerForm.id, 0);
+    expect(moveContainer.ok).toBe(false);
+
+    // Inserting the contactForm preset inside an existing form is rejected cleanly.
+    const presetInsideForm = insertPresetAt(doc, 'contactForm', {
+      pageId,
+      targetParentId: outerForm.id,
+    }, createId);
+    expect(presetInsideForm.ok).toBe(false);
+  });
 });

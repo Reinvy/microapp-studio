@@ -607,4 +607,28 @@ describe('AppRenderer V2 tree', () => {
     );
     expect(editContainer.querySelector(`[data-node-id="${fieldNode.id}"]`)).not.toBeNull();
   });
+
+  it('never renders nested <form> elements when a document contains a form inside a form', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const nestedForm = createNode('form', {
+      props: { collectionKey: 'pesanan', submitLabel: 'Kirim dalam' },
+      children: [createFieldNodeFromField(EMAIL_FIELD)],
+    });
+    const outerForm = createNode('form', {
+      props: { collectionKey: 'pesanan', submitLabel: 'Kirim luar' },
+      children: [createFieldNodeFromField(TEXT_FIELD), nestedForm],
+    });
+    const doc = baseDocument([outerForm]);
+
+    const { container } = render(
+      <AppRenderer document={doc} mode="edit" previewWidth={1280} />,
+    );
+    const outerEl = container.querySelector(`[data-node-id="${outerForm.id}"]`);
+    const innerEl = container.querySelector(`[data-node-id="${nestedForm.id}"]`);
+    expect(outerEl?.tagName).toBe('FORM');
+    expect(innerEl?.tagName).toBe('DIV');
+    expect(container.querySelectorAll('form form')).toHaveLength(0);
+    expect(errorSpy.mock.calls.flat().join(' ')).not.toContain('cannot be a descendant of <form>');
+    errorSpy.mockRestore();
+  });
 });

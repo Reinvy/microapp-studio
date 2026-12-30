@@ -75,6 +75,7 @@ interface TreeContext {
 
 interface FormScope {
   bindings: Record<string, FormFieldBindingInfo>;
+  nestedInForm: boolean;
 }
 
 function baseNodeStyle(
@@ -330,7 +331,13 @@ function flexInnerStyle(node: CanvasNode, ctx: TreeContext, defaultGap: number):
   };
 }
 
-function renderForm(ctx: TreeContext, node: FormContainerNode, style: CSSProperties, className: string): ReactNode {
+function renderForm(
+  ctx: TreeContext,
+  node: FormContainerNode,
+  style: CSSProperties,
+  className: string,
+  nestedInForm: boolean,
+): ReactNode {
   const resolved = resolveFormFields(node, ctx.document.collections);
   const bindings: Record<string, FormFieldBindingInfo> = {};
   for (const entry of resolved.entries) {
@@ -340,7 +347,7 @@ function renderForm(ctx: TreeContext, node: FormContainerNode, style: CSSPropert
       mismatch: entry.mismatch,
     };
   }
-  const formScope: FormScope = { bindings };
+  const formScope: FormScope = { bindings, nestedInForm };
   return (
     <FormIsland
       key={node.id}
@@ -358,6 +365,7 @@ function renderForm(ctx: TreeContext, node: FormContainerNode, style: CSSPropert
       privacyNote={node.props.privacyNote}
       effectiveFields={resolved.effectiveFields}
       hiddenInEdit={ctx.mode === 'edit' && resolveAppearanceAtBreakpoint(node, ctx.breakpoint).hidden}
+      nestedInForm={nestedInForm}
       hasSubmitButtonChild={hasSubmitButtonDescendant(node.children)}
       adapter={ctx.form}
       onPreviewSubmit={ctx.onPreviewSubmit}
@@ -392,9 +400,9 @@ function renderNode(
     case 'section': {
       return (
         <section
+          key={node.id}
           {...commonRoot}
           {...containerAttrs}
-          key={node.id}
           className={nodeClasses(ctx, node, styles.section)}
           style={baseNodeStyle(ctx, node, extraStyle)}
         >
@@ -416,9 +424,9 @@ function renderNode(
       const positioned = Boolean(effective.frame.positioned);
       return (
         <div
+          key={node.id}
           {...commonRoot}
           {...containerAttrs}
-          key={node.id}
           className={nodeClasses(ctx, node, styles.container)}
           style={{
             ...rootCss,
@@ -436,9 +444,9 @@ function renderNode(
     case 'stack': {
       return (
         <div
+          key={node.id}
           {...commonRoot}
           {...containerAttrs}
-          key={node.id}
           className={nodeClasses(ctx, node, styles.stack)}
           style={{
             ...baseNodeStyle(ctx, node, extraStyle),
@@ -459,9 +467,9 @@ function renderNode(
         : `repeat(${columns}, minmax(0, 1fr))`;
       return (
         <div
+          key={node.id}
           {...commonRoot}
           {...containerAttrs}
-          key={node.id}
           className={nodeClasses(ctx, node, styles.grid)}
           style={{
             ...baseNodeStyle(ctx, node, extraStyle),
@@ -480,8 +488,8 @@ function renderNode(
       const height = effective.frame.height ?? node.props.height ?? 32;
       return (
         <div
-          {...commonRoot}
           key={node.id}
+          {...commonRoot}
           aria-hidden="true"
           className={nodeClasses(ctx, node, styles.spacer)}
           style={{ ...baseNodeStyle(ctx, node, extraStyle), height: `${height}px` }}
@@ -496,8 +504,8 @@ function renderNode(
       if (!label) {
         return (
           <hr
-            {...commonRoot}
             key={node.id}
+            {...commonRoot}
             className={cx(nodeClasses(ctx, node), styles.dividerHr)}
             style={{
               ...baseNodeStyle(ctx, node, extraStyle),
@@ -514,9 +522,9 @@ function renderNode(
       };
       return (
         <div
+          key={node.id}
           {...commonRoot}
           role="separator"
-          key={node.id}
           className={nodeClasses(ctx, node, styles.divider)}
           style={{
             ...baseNodeStyle(ctx, node, extraStyle),
@@ -569,7 +577,7 @@ function renderNode(
           'var(--app-heading-font, var(--font-sans))',
       };
       return (
-        <TagName {...commonRoot} key={node.id} className={nodeClasses(ctx, node, ...headingClass)} style={style}>
+        <TagName key={node.id} {...commonRoot} className={nodeClasses(ctx, node, ...headingClass)} style={style}>
           {node.props.text}
         </TagName>
       );
@@ -579,7 +587,7 @@ function renderNode(
         return inlineEditingWrapper(ctx, node, node.props.body, nodeClasses(ctx, node, styles.text), baseNodeStyle(ctx, node, extraStyle));
       }
       return (
-        <p {...commonRoot} key={node.id} className={nodeClasses(ctx, node, styles.text)} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <p key={node.id} {...commonRoot} className={nodeClasses(ctx, node, styles.text)} style={baseNodeStyle(ctx, node, extraStyle)}>
           {node.props.body}
         </p>
       );
@@ -626,7 +634,7 @@ function renderNode(
           });
         }
         return (
-          <button {...commonRoot} key={node.id} type="button" className={className} style={style}>
+          <button key={node.id} {...commonRoot} type="button" className={className} style={style}>
             {inner}
           </button>
         );
@@ -637,8 +645,8 @@ function renderNode(
           const isHttps = action.url.startsWith('https://');
           return (
             <a
-              {...commonRoot}
               key={node.id}
+              {...commonRoot}
               href={action.url}
               target={isHttps ? '_blank' : undefined}
               rel={isHttps ? 'noopener noreferrer nofollow' : undefined}
@@ -650,7 +658,7 @@ function renderNode(
           );
         }
         return (
-          <button {...commonRoot} key={node.id} type="button" className={className} style={style}>
+          <button key={node.id} {...commonRoot} type="button" className={className} style={style}>
             {inner}
           </button>
         );
@@ -658,18 +666,18 @@ function renderNode(
 
       if (action.kind === 'anchor') {
         return (
-          <a {...commonRoot} key={node.id} href={`#${action.targetNodeId}`} className={className} style={style}>
+          <a key={node.id} {...commonRoot} href={`#${action.targetNodeId}`} className={className} style={style}>
             {inner}
           </a>
         );
       }
 
       if (action.kind === 'submit') {
-        const inForm = Boolean(formScope);
+        const inForm = Boolean(formScope) && !formScope?.nestedInForm;
         return (
           <button
-            {...commonRoot}
             key={node.id}
+            {...commonRoot}
             type={ctx.mode === 'edit' || !inForm ? 'button' : 'submit'}
             className={className}
             style={style}
@@ -680,7 +688,7 @@ function renderNode(
       }
 
       return (
-        <button {...commonRoot} key={node.id} type="button" className={className} style={style}>
+        <button key={node.id} {...commonRoot} type="button" className={className} style={style}>
           {inner}
         </button>
       );
@@ -705,7 +713,7 @@ function renderNode(
           });
         }
         return (
-          <span {...commonRoot} key={node.id} className={className} style={style}>
+          <span key={node.id} {...commonRoot} className={className} style={style}>
             {node.props.label}
           </span>
         );
@@ -714,8 +722,8 @@ function renderNode(
         const isHttps = target.url.startsWith('https://');
         return (
           <a
-            {...commonRoot}
             key={node.id}
+            {...commonRoot}
             href={target.url}
             target={isHttps ? '_blank' : undefined}
             rel={isHttps ? 'noopener noreferrer nofollow' : undefined}
@@ -727,7 +735,7 @@ function renderNode(
         );
       }
       return (
-        <span {...commonRoot} key={node.id} className={className} style={style}>
+        <span key={node.id} {...commonRoot} className={className} style={style}>
           {node.props.label}
         </span>
       );
@@ -735,7 +743,7 @@ function renderNode(
     case 'badge': {
       const tone = node.props.tone ?? 'neutral';
       return (
-        <span {...commonRoot} key={node.id} className={nodeClasses(ctx, node, styles.badge, BADGE_CLASS[tone])} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <span key={node.id} {...commonRoot} className={nodeClasses(ctx, node, styles.badge, BADGE_CLASS[tone])} style={baseNodeStyle(ctx, node, extraStyle)}>
           {node.props.showDot ? <span className={styles.badgeDot} aria-hidden="true" /> : null}
           <span>{node.props.text}</span>
         </span>
@@ -746,9 +754,9 @@ function renderNode(
       const showIcon = node.props.showIcon ?? true;
       return (
         <div
+          key={node.id}
           {...commonRoot}
           role={CALLOUT_ROLE[tone]}
-          key={node.id}
           className={nodeClasses(ctx, node, styles.callout, CALLOUT_CLASS[tone])}
           style={baseNodeStyle(ctx, node, extraStyle)}
         >
@@ -769,8 +777,8 @@ function renderNode(
       const size = node.props.size ?? 24;
       return (
         <span
-          {...commonRoot}
           key={node.id}
+          {...commonRoot}
           role={decorative ? undefined : 'img'}
           aria-label={decorative ? undefined : node.props.label}
           aria-hidden={decorative ? true : undefined}
@@ -786,7 +794,7 @@ function renderNode(
         (part): part is string => Boolean(part && part.trim()),
       );
       return (
-        <figure {...commonRoot} key={node.id} className={nodeClasses(ctx, node, styles.quote)} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <figure key={node.id} {...commonRoot} className={nodeClasses(ctx, node, styles.quote)} style={baseNodeStyle(ctx, node, extraStyle)}>
           <blockquote className={styles.quoteText}>{node.props.quote}</blockquote>
           {captionParts.length > 0 ? <figcaption className={styles.quoteCaption}>{captionParts.join(' — ')}</figcaption> : null}
         </figure>
@@ -807,7 +815,7 @@ function renderNode(
         !hasIconMarker ? styles.listDefault : undefined,
       );
       return (
-        <TagName {...commonRoot} key={node.id} className={listClass} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <TagName key={node.id} {...commonRoot} className={listClass} style={baseNodeStyle(ctx, node, extraStyle)}>
           {finalItems.map((item, index) => (
             <li key={`${node.id}-${index}`} className={styles.listItem}>
               {hasIconMarker ? (
@@ -869,7 +877,7 @@ function renderNode(
       }
 
       return (
-        <figure {...commonRoot} key={node.id} className={nodeClasses(ctx, node, styles.imageFigure)} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <figure key={node.id} {...commonRoot} className={nodeClasses(ctx, node, styles.imageFigure)} style={baseNodeStyle(ctx, node, extraStyle)}>
           <div className={styles.imageFrame} style={frameStyle}>
             {body}
           </div>
@@ -881,8 +889,8 @@ function renderNode(
       const variant = node.props.variant ?? 'divider';
       return (
         <div
-          {...commonRoot}
           key={node.id}
+          {...commonRoot}
           className={nodeClasses(ctx, node, styles.accordion, variant === 'cards' ? styles.accordionCards : styles.accordionDivider)}
           style={baseNodeStyle(ctx, node, extraStyle)}
         >
@@ -976,13 +984,19 @@ function renderNode(
         }
       }
       return (
-        <nav {...commonRoot} aria-label={copy.render.navLabel} key={node.id} className={navClass} style={navStyle}>
+        <nav key={node.id} {...commonRoot} aria-label={copy.render.navLabel} className={navClass} style={navStyle}>
           {navChildren}
         </nav>
       );
     }
     case 'form': {
-      return renderForm(ctx, node, baseNodeStyle(ctx, node, extraStyle), nodeClasses(ctx, node, styles.formRoot));
+      return renderForm(
+        ctx,
+        node,
+        baseNodeStyle(ctx, node, extraStyle),
+        nodeClasses(ctx, node, styles.formRoot),
+        Boolean(formScope),
+      );
     }
     case 'fieldText':
     case 'fieldEmail':
@@ -1019,7 +1033,7 @@ function renderNode(
 
       if (!collection) {
         return (
-          <div {...commonRoot} key={node.id} className={rootClass} style={rootStyle}>
+          <div key={node.id} {...commonRoot} className={rootClass} style={rootStyle}>
             <div className={styles.placeholderCard}>
               <p className={styles.placeholderBody}>{copy.render.missingCollection}</p>
             </div>
@@ -1069,7 +1083,7 @@ function renderNode(
         valueText = NUMBER_FORMAT.format(count);
       }
       return (
-        <div {...commonRoot} key={node.id} className={nodeClasses(ctx, node, styles.statRoot)} style={baseNodeStyle(ctx, node, extraStyle)}>
+        <div key={node.id} {...commonRoot} className={nodeClasses(ctx, node, styles.statRoot)} style={baseNodeStyle(ctx, node, extraStyle)}>
           <span className={styles.statLabel}>{node.props.label}</span>
           <span className={styles.statValue}>
             {valueText}

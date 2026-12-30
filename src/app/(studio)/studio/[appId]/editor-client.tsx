@@ -60,6 +60,7 @@ import {
   duplicateComponentsCommand,
   duplicatePageInDocument,
   extractTopSelectedNodes,
+  findAncestorFormNode,
   insertComponentAt,
   insertPresetAt,
   moveComponentsCommand,
@@ -70,6 +71,7 @@ import {
   reorderPageInDocument,
   resolveInsertLocation,
   setPositionModeCommand,
+  subtreeContainsForm,
   updateDocumentThemeCommand,
   updateNodePropsCommand,
 } from '@/modules/canvas/commands';
@@ -924,6 +926,14 @@ export function EditorClient({
       } else {
         targetParentId = primaryLoc.parent?.id ?? null;
         index = primaryLoc.index + 1;
+      }
+    }
+    if (targetParentId && clipboard.some((node) => subtreeContainsForm(node))) {
+      const ancestorForm = findAncestorFormNode(page.nodes, targetParentId);
+      if (ancestorForm) {
+        const ancestorLoc = findNodeLocation(page.nodes, ancestorForm.id);
+        targetParentId = ancestorLoc?.parent?.id ?? null;
+        index = ancestorLoc ? ancestorLoc.index + 1 : undefined;
       }
     }
     const res = pasteComponentsCommand(doc, page.id, clipboard, {

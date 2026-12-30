@@ -41,6 +41,7 @@ export interface FormIslandProps {
   privacyNote?: string;
   effectiveFields: Field[];
   hiddenInEdit?: boolean;
+  nestedInForm?: boolean;
   hasSubmitButtonChild: boolean;
   adapter?: RendererFormAdapter;
   onPreviewSubmit?: (submission: PreviewSubmission) => void;
@@ -76,6 +77,7 @@ export function FormIsland(props: FormIslandProps) {
     privacyNote,
     effectiveFields,
     hiddenInEdit,
+    nestedInForm = false,
     hasSubmitButtonChild,
     adapter,
     onPreviewSubmit,
@@ -223,20 +225,8 @@ export function FormIsland(props: FormIslandProps) {
     <p className={styles.formRequiredNote}>{copy.render.requiredNote}</p>
   ) : null;
 
-  return (
-    <form
-      ref={formRef}
-      id={nodeId}
-      data-node-id={nodeId}
-      data-node-type="form"
-      data-node-container="true"
-      data-node-hidden={hiddenInEdit ? 'true' : undefined}
-      className={className}
-      style={style}
-      onSubmit={handleSubmit}
-      noValidate
-      aria-busy={isPending || undefined}
-    >
+  const content = (
+    <>
       {isSuccess ? (
         <div
           ref={successRef}
@@ -259,7 +249,7 @@ export function FormIsland(props: FormIslandProps) {
         </div>
       ) : (
         <FormFieldsContext.Provider value={contextValue}>
-          {mode === 'public' && publicAction ? (
+          {mode === 'public' && publicAction && !nestedInForm ? (
             <>
               <input type="hidden" name={PUBLIC_FORM_HIDDEN_FIELDS.slug} value={adapter?.mode === 'public' ? adapter.slug : ''} />
               <input type="hidden" name={PUBLIC_FORM_HIDDEN_FIELDS.pageId} value={pageId} />
@@ -284,9 +274,9 @@ export function FormIsland(props: FormIslandProps) {
           {!hasSubmitButtonChild ? (
             <div className={cx(styles.formActions, ALIGN_CLASS[submitAlign])}>
               <button
-                type={mode === 'edit' ? 'button' : 'submit'}
+                type={mode === 'edit' || nestedInForm ? 'button' : 'submit'}
                 className={cx(styles.formSubmitBtn, VARIANT_CLASS[submitVariant])}
-                disabled={isPending || mode === 'edit'}
+                disabled={isPending || mode === 'edit' || nestedInForm}
                 aria-busy={isPending || undefined}
               >
                 {isPending ? copy.render.submitting : submitLabel || copy.render.submitLabel}
@@ -299,6 +289,40 @@ export function FormIsland(props: FormIslandProps) {
       <div className={styles.srOnly} aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
+    </>
+  );
+
+  if (nestedInForm) {
+    return (
+      <div
+        id={nodeId}
+        data-node-id={nodeId}
+        data-node-type="form"
+        data-node-container="true"
+        data-node-hidden={hiddenInEdit ? 'true' : undefined}
+        className={className}
+        style={style}
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <form
+      ref={formRef}
+      id={nodeId}
+      data-node-id={nodeId}
+      data-node-type="form"
+      data-node-container="true"
+      data-node-hidden={hiddenInEdit ? 'true' : undefined}
+      className={className}
+      style={style}
+      onSubmit={handleSubmit}
+      noValidate
+      aria-busy={isPending || undefined}
+    >
+      {content}
     </form>
   );
 }

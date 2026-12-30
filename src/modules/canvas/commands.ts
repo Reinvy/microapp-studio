@@ -84,6 +84,11 @@ function treeFailureMessage(reason: string): { code: CommandFailure['code']; rea
   }
 }
 
+export function subtreeContainsForm(node: CanvasNode): boolean {
+  if (node.type === 'form') return true;
+  return node.children.some((child) => subtreeContainsForm(child));
+}
+
 export function findAncestorFormNode(
   pageNodes: readonly CanvasNode[],
   targetId: string | null,
@@ -442,8 +447,8 @@ function insertPreparedNode(
   collectionKey?: string,
 ): CanvasCommandResult {
   const prepared = slot ? ({ ...node, slot } as CanvasNode) : node;
-  // Prevent nested form insertion.
-  if (parentId && prepared.type === 'form') {
+  // Prevent nested form insertion (direct or inside an inserted subtree).
+  if (parentId && subtreeContainsForm(prepared)) {
     const page = pageOf(doc, pageId)!;
     if (findAncestorFormNode(page.nodes, parentId)) {
       return { ok: false, reason: copy.render.validation.nestedForm, code: 'invalid' };
@@ -515,6 +520,9 @@ export function insertPresetAt(
   if (!page) return { ok: false, reason: copy.canvas.stage.invalidDrop, code: 'invalid' };
 
   if (preset === 'contactForm') {
+    if (options.targetParentId && findAncestorFormNode(page.nodes, options.targetParentId)) {
+      return { ok: false, reason: copy.render.validation.nestedForm, code: 'invalid' };
+    }
     const section = createNode(
       'section',
       {
@@ -859,6 +867,11 @@ export function pasteComponentsCommand(
   if (!page) return { ok: false, reason: copy.canvas.stage.invalidDrop, code: 'invalid' };
   const createId = options.createId ?? defaultCreateId;
   const parentId = options.targetParentId ?? null;
+  if (parentId && clipboard.some((node) => subtreeContainsForm(node))) {
+    if (findAncestorFormNode(page.nodes, parentId)) {
+      return { ok: false, reason: copy.render.validation.nestedForm, code: 'invalid' };
+    }
+  }
   const freshNodes = clipboard.map((n) => regenerateSubtreeIds(n, createId));
   const inserted = insertNodesAt(page.nodes, parentId, freshNodes, options.index);
   if (!inserted.ok) {
@@ -883,11 +896,11 @@ export function moveComponentsCommand(
 ): CanvasCommandResult {
   const page = pageOf(doc, pageId);
   if (!page) return { ok: false, reason: copy.canvas.stage.invalidDrop, code: 'invalid' };
-  // Prevent moving form into itself/another form.
-  if (targetParentId) {
+  // Prevent moving a form (or subtree containing a form) into itself/another form.
+  if (targetParentId && findAncestorFormNode(page.nodes, targetParentId)) {
     for (const id of ids) {
       const loc = findNodeLocation(page.nodes, id);
-      if (loc?.node.type === 'form' && findAncestorFormNode(page.nodes, targetParentId)) {
+      if (loc && subtreeContainsForm(loc.node)) {
         return { ok: false, reason: copy.render.validation.nestedForm, code: 'invalid' };
       }
     }
